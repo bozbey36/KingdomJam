@@ -44,3 +44,6 @@ Thumbs.db
 Desktop.ini
 .env
 .claude/settings.local.json
+
+__pycache__/
+*.pyc
