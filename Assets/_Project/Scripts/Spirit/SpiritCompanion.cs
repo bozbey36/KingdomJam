@@ -32,6 +32,15 @@ public class SpiritCompanion : MonoBehaviour
     [SerializeField] float flightSpeed = 25f;
     [SerializeField] float fleeArcHeight = 8f;
     [SerializeField] TrailRenderer trail;
+    [SerializeField] float trailFadeTime = 0.5f;
+    [SerializeField] float fleeTrailHold = 3f;
+
+    [Header("Walking")]
+    [SerializeField] float walkHalfHeight = 0.35f;
+    [SerializeField] float walkSideDistance = 1.1f;
+    [SerializeField] float airGrace = 0.6f;
+
+    public bool Walking { get; private set; }
 
     enum State { Orbiting, Fleeing, Waiting, Returning, Acting }
 
@@ -49,9 +58,19 @@ public class SpiritCompanion : MonoBehaviour
     LockOn lockOn;
     Vector3 followVelocity, lastPosition, baseScale, attackDir;
     float lastAttackTime = float.NegativeInfinity, flinchUntil, calmTime, wanderAngle;
+    CharacterController body;
+    Camera cam;
+    Vector3 faceDir;
+    float groundY, lastGroundedTime;
+    bool wantWalk;
+    float trailBaseTime, trailFadeFrom;
+    bool trailWasOn;
 
     void Awake()
     {
+        body = player.GetComponent<CharacterController>();
+        if (trail) trailBaseTime = trail.time;
+        cam = Camera.main;
         motor = player.GetComponent<PlayerMotor>();
         combat = player.GetComponent<PlayerCombat>();
         lockOn = player.GetComponent<LockOn>();
@@ -61,6 +80,7 @@ public class SpiritCompanion : MonoBehaviour
 
     void OnEnable()
     {
+        trailWasOn = true;
         player.BondBroken += Flee;
         player.BondRestored += Return;
         player.Damaged += OnPlayerDamaged;
@@ -93,8 +113,10 @@ public class SpiritCompanion : MonoBehaviour
         if (dt < 0.0001f) return; // hitstop: hold the pose
         Vector3 v = (transform.position - lastPosition) / dt;
         lastPosition = transform.position;
-        float stretch = 1f + Mathf.Min(v.magnitude * 0.04f, 0.6f);
-        if (v.sqrMagnitude > 0.04f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(v), 1f - Mathf.Exp(-12f * dt));
+        Vector3 look = new Vector3(v.x, Walking ? 0f : v.y * 0.3f, v.z);
+        float stretch = Walking ? 1f : 1f + Mathf.Min(v.magnitude * 0.04f, 0.6f);
+        if (look.sqrMagnitude > 0.25f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(look), 1f - Mathf.Exp(-12f * dt));
+        else if (state == State.Orbiting && faceDir.sqrMagnitude > 0f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(faceDir), 1f - Mathf.Exp(-5f * dt));
         float side = 1f / Mathf.Sqrt(stretch);
         transform.localScale = Vector3.Lerp(transform.localScale, Vector3.Scale(baseScale, new Vector3(side, side, stretch)), 1f - Mathf.Exp(-15f * dt));
     }
@@ -105,6 +127,7 @@ public class SpiritCompanion : MonoBehaviour
 
     void Update()
     {
+        if (state != State.Orbiting) Walking = false;
         switch (state)
         {
             case State.Orbiting: Orbit(); break;
@@ -114,6 +137,7 @@ public class SpiritCompanion : MonoBehaviour
             case State.Acting: Act(); break;
         }
         glowBoost = Mathf.Lerp(glowBoost, 0f, 1f - Mathf.Exp(-6f * Time.deltaTime));
+        FadeTrail();
     }
 
     // Skill visuals. The spirit is the one doing the skills, so it should be seen doing them.
@@ -156,6 +180,7 @@ public class SpiritCompanion : MonoBehaviour
         float smoothTime = followTime;
         Vector3 desired = Desired(shieldRatio, ref smoothTime);
         desired = player.transform.position + (desired - player.transform.position) * player.transform.localScale.y;
+        Walking = wantWalk && Ground(ref desired);
 
         float jitter = Mathf.InverseLerp(0.3f, 0f, shieldRatio) * lowShieldJitter;
         if (Time.time < denyUntil) jitter += 0.12f;
@@ -163,6 +188,24 @@ public class SpiritCompanion : MonoBehaviour
 
         transform.position = Vector3.SmoothDamp(transform.position, desired, ref followVelocity, smoothTime);
         if (glow) glow.intensity = Mathf.Lerp(glowLow, glowFull, shieldRatio) + glowBoost;
+    }
+
+    bool Ground(ref Vector3 desired)
+    {
+        Vector3 root = player.transform.position;
+        Vector3 side = desired - root;
+        side.y = 0f;
+        float scale = player.transform.localScale.y;
+        float min = walkSideDistance * scale;
+        side = side.sqrMagnitude < 0.01f ? player.transform.right * min : side.normalized * Mathf.Max(side.magnitude * 1.4f, min);
+        float feet = body ? body.bounds.min.y : root.y;
+        Vector3 probe = root + side;
+        probe.y = feet + 1.2f * scale;
+        if (!Physics.Raycast(probe, Vector3.down, out RaycastHit hit, 2.6f * scale, ~0, QueryTriggerInteraction.Ignore)) return false;
+        if (Mathf.Abs(hit.point.y - feet) > 1.2f * scale) return false;
+        groundY = hit.point.y;
+        desired = new Vector3(probe.x, groundY + walkHalfHeight * scale, probe.z);
+        return true;
     }
 
     // Where the spirit wants to be this frame, from what the player is doing (see the header).
@@ -181,6 +224,10 @@ public class SpiritCompanion : MonoBehaviour
         bool fighting = lockedOn || combat.IsAttacking || Time.time - lastAttackTime < combatLinger;
         bool calm = !fighting && speed < 0.5f && motor.IsGrounded;
         calmTime = calm ? calmTime + Time.deltaTime : 0f;
+        if (motor.IsGrounded) lastGroundedTime = Time.time;
+        wantWalk = !fighting && !motor.IsDashing && Time.time >= flinchUntil && Time.time - lastGroundedTime < airGrace;
+        Vector3 toCam = cam ? Flat(cam.transform.position - transform.position) : -Flat(p.forward);
+        faceDir = fighting ? (lockedOn ? Flat(target.transform.position - root) : Flat(p.forward)) : Flat(Vector3.Slerp(Flat(p.forward), toCam, 0.55f));
 
         if (Time.time < flinchUntil)
         {
@@ -280,5 +327,24 @@ public class SpiritCompanion : MonoBehaviour
     void SetTrail(bool emitting)
     {
         if (trail) trail.emitting = emitting;
+    }
+
+    void FadeTrail()
+    {
+        if (!trail) return;
+        if (trail.emitting)
+        {
+            trailWasOn = true;
+            trail.time = trailBaseTime;
+            return;
+        }
+        if (trailWasOn)
+        {
+            trailWasOn = false;
+            trailFadeFrom = Time.time + (state == State.Waiting ? fleeTrailHold : 0f);
+        }
+        if (Time.time < trailFadeFrom || trail.time <= 0f) return;
+        trail.time = Mathf.MoveTowards(trail.time, 0f, trailBaseTime * Time.deltaTime / trailFadeTime);
+        if (trail.time <= 0f) trail.Clear();
     }
 }

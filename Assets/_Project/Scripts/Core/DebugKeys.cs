@@ -22,7 +22,11 @@ public class DebugKeys : MonoBehaviour
 
         // X: 50 spirit XP, straight in (no orbs, works spiritless too).
         if (kb.xKey.wasPressedThisFrame && SpiritLevel.Instance) SpiritLevel.Instance.Add(50f);
-        if (kb.yKey.wasPressedThisFrame && Growth.Instance) Growth.Instance.SkipToNextStep();
+        if (kb.yKey.wasPressedThisFrame && Growth.Instance)
+        {
+            int steps = kb.leftShiftKey.isPressed ? 3 : 1;
+            for (int i = 0; i < steps; i++) Growth.Instance.SkipToNextStep();
+        }
 
         if (kb.tKey.wasPressedThisFrame)
         {

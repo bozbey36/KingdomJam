@@ -14,6 +14,10 @@ public class PressurePlate : PuzzleSignal
     [SerializeField] float sinkDepth = 0.08f;
     [SerializeField] Color idleColor = new Color(0.55f, 0.42f, 0.2f);
     [SerializeField] Color activeColor = new Color(1f, 0.75f, 0.3f);
+    [Tooltip("Only a pushable block presses it; the player is too light.")]
+    [SerializeField] bool heavyOnly;
+    [SerializeField] string tooLightLine;
+    float nextLightLine;
 
     Vector3 plateBase;
     float depth, depthVelocity;
@@ -30,6 +34,7 @@ public class PressurePlate : PuzzleSignal
     void Update()
     {
         bool pressed = latch && IsActive || SomethingOnTop();
+        if (!pressed && plateRenderer) PlayerHUD.ShowHint(this, new Vector3(plateRenderer.bounds.center.x, plateRenderer.bounds.max.y + 0.6f, plateRenderer.bounds.center.z), heavyOnly ? "CART HERE" : "STEP ON");
         if (pressed != IsActive)
         {
             SetActive(pressed);
@@ -49,9 +54,18 @@ public class PressurePlate : PuzzleSignal
     {
         Vector3 center = transform.position + Vector3.up * (detectSize.y * 0.5f);
         int n = Physics.OverlapBoxNonAlloc(center, detectSize * 0.5f, overlap, transform.rotation, ~0, QueryTriggerInteraction.Ignore);
+        bool player = false;
         for (int i = 0; i < n; i++)
-            if (overlap[i].GetComponentInParent<PlayerVitals>() || overlap[i].GetComponentInParent<Pushable>()) return true;
-        return false;
+        {
+            if (overlap[i].GetComponentInParent<Pushable>()) return true;
+            if (overlap[i].GetComponentInParent<PlayerVitals>()) player = true;
+        }
+        if (player && heavyOnly && !IsActive && !string.IsNullOrEmpty(tooLightLine) && Time.time >= nextLightLine)
+        {
+            nextLightLine = Time.time + 15f;
+            SpiritDialogue.Say(tooLightLine);
+        }
+        return player && !heavyOnly;
     }
 
     void Paint(bool on)

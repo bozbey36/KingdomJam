@@ -17,12 +17,14 @@ public class TrainingDummy : MonoBehaviour
     Vector3 velocity;
     Vector3 spawnPosition;
     Vector3 baseScale;
+    Collider body;
 
     void Awake()
     {
         damageable = GetComponent<Damageable>();
         attack = GetComponent<EnemyMeleeAttack>();
         airborne = GetComponent<Airborne>();
+        body = GetComponent<Collider>();
         spawnPosition = transform.position;
         baseScale = transform.localScale;
     }
@@ -62,8 +64,27 @@ public class TrainingDummy : MonoBehaviour
     {
         TryAttackPlayer();
         if (velocity.sqrMagnitude < 0.0001f) return;
-        transform.position += velocity * Time.deltaTime;
+        transform.position += Blocked(velocity * Time.deltaTime);
         velocity = Vector3.Lerp(velocity, Vector3.zero, 1f - Mathf.Exp(-HitInfo.KnockbackDrag * Time.deltaTime));
+    }
+
+    Vector3 Blocked(Vector3 step)
+    {
+        if (!body) return step;
+        Bounds b = body.bounds;
+        float r = Mathf.Min(b.extents.x, b.extents.z) * 0.9f;
+        Vector3 up = Vector3.up * Mathf.Max(0f, b.extents.y - r);
+        foreach (var hit in Physics.CapsuleCastAll(b.center - up * 0.7f, b.center + up, r, step.normalized, step.magnitude + 0.05f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.collider.transform.IsChildOf(transform) || hit.collider.GetComponentInParent<PlayerVitals>()) continue;
+            Vector3 n = hit.distance <= 0f ? -step.normalized : hit.normal;
+            n.y = 0f;
+            if (n.sqrMagnitude < 0.01f) continue;
+            n.Normalize();
+            velocity -= n * Mathf.Min(0f, Vector3.Dot(velocity, n));
+            step -= n * Mathf.Min(0f, Vector3.Dot(step, n));
+        }
+        return step;
     }
 
     IEnumerator DieAndRespawn()

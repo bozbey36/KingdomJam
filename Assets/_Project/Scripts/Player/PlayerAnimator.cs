@@ -7,6 +7,7 @@ public class PlayerAnimator : MonoBehaviour
 {
     [SerializeField] Animator animator;
     [SerializeField] float fade = 0.08f;
+    [SerializeField] float pushBackOffset = 0.28f;
 
     static readonly int SpeedId = Animator.StringToHash("Speed");
     static readonly int PlaySpeedId = Animator.StringToHash("PlaySpeed");
@@ -20,6 +21,8 @@ public class PlayerAnimator : MonoBehaviour
     float lockUntil;
     float stepDistance;
     const float StepLength = 1.6f; // metres per footstep sound
+    Vector3 modelBase;
+    float pushLean;
 
     void Awake()
     {
@@ -29,6 +32,7 @@ public class PlayerAnimator : MonoBehaviour
         skills = GetComponent<SpiritSkills>();
         parry = GetComponent<PlayerParry>();
         combat.DriveWeaponPose = false; // the blade sits in the hand now
+        modelBase = animator.transform.localPosition;
     }
 
     void OnEnable()
@@ -61,9 +65,11 @@ public class PlayerAnimator : MonoBehaviour
         float speed = new Vector2(v.x, v.z).magnitude;
         animator.SetFloat(SpeedId, speed, 0.05f, Time.deltaTime);
         Footsteps(speed);
+        pushLean = Mathf.MoveTowards(pushLean, current == "Push" ? 1f : 0f, Time.deltaTime * 6f);
+        animator.transform.localPosition = modelBase + Vector3.back * (pushBackOffset * pushLean);
         if (current == "Death" && vitals.Health > 0f) lockUntil = 0f; // respawned
         if (Time.time < lockUntil || combat.IsAttacking) return;
-        Play(motor.IsGrounded ? "Move" : "Air", 1f, 0f);
+        Play(motor.LooksGrounded ? (motor.IsPushing ? "Push" : "Move") : "Air", 1f, 0f);
     }
 
     void Play(string state, float speed, float lockTime)
@@ -78,7 +84,7 @@ public class PlayerAnimator : MonoBehaviour
     // Louder when running; the first step comes soon after starting or landing.
     void Footsteps(float speed)
     {
-        if (!motor.IsGrounded || speed < 0.5f) { stepDistance = StepLength * 0.7f; return; }
+        if (!motor.LooksGrounded || speed < 0.5f) { stepDistance = StepLength * 0.7f; return; }
         stepDistance += speed * Time.deltaTime;
         if (stepDistance < StepLength) return;
         stepDistance = 0f;
@@ -125,8 +131,11 @@ public class PlayerAnimator : MonoBehaviour
 
     void OnDamaged(float amount, bool shieldHit)
     {
-        Sfx.Play(shieldHit ? "hurt_shield" : "hurt", 0.35f, 0.92f);
-        if (!shieldHit && !combat.IsAttacking && vitals.Health > 0f) Play("Hit", 1f, 0.25f);
+        Sfx.Play(shieldHit ? "hurt_shield" : "hurt", 0.8f, 0.92f);
+        Sfx.Play(shieldHit ? "impact" : "hit_heavy", shieldHit ? 0.45f : 0.6f, shieldHit ? 1.15f : 0.85f);
+        if (combat.IsAttacking || vitals.Health <= 0f) return;
+        if (shieldHit) Play("Hit", 1.8f, 0.12f);
+        else Play("Hit", 1f, 0.25f);
     }
     void OnDied() => Play("Death", 1f, float.PositiveInfinity);
 

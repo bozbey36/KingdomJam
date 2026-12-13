@@ -76,6 +76,12 @@ public class PlayerCombat : MonoBehaviour
     // Skills may cut into the recovery of an attack, not its windup or swing.
     public bool CanBeInterrupted => phase == Phase.None || phase == Phase.Recovery;
     public void Cancel() { if (phase != Phase.None) EndAttack(); }
+    public void CancelFor(float seconds)
+    {
+        Cancel();
+        lightPressedTime = heavyPressedTime = float.NegativeInfinity;
+        blockedUntil = Time.time + seconds;
+    }
     // Frenzy skill: every attack phase runs this many times faster.
     public float AttackSpeed { get; set; } = 1f;
     [SerializeField] float baseAttackSpeed = 0.85f;
@@ -110,6 +116,12 @@ public class PlayerCombat : MonoBehaviour
     float heavyPressedTime = float.NegativeInfinity;
     float lungeSpeed;
     bool riposte;
+    float blockedUntil;
+    Transform attackTarget;
+    Vector3 attackFacing;
+    [SerializeField] float attackTurnSharpness = 25f;
+    [Tooltip("Without lock-on, an enemy this close is auto-faced from any angle.")]
+    [SerializeField] float autoFaceRange = 2.5f;
     Vector2 windupStartPose;
     Vector2 currentPose;
     readonly Collider[] overlap = new Collider[16];
@@ -140,7 +152,7 @@ public class PlayerCombat : MonoBehaviour
 
         if (phase != Phase.None && motor.IsDashing) EndAttack(); // dash-cancel
         bool skillCasting = skills && skills.IsCasting;
-        if ((phase == Phase.None || (phase == Phase.Recovery && phaseTime >= current.recovery * recoveryLock)) && !motor.IsDashing && !skillCasting) TryStartBufferedAttack();
+        if (Time.time >= blockedUntil && (phase == Phase.None || (phase == Phase.Recovery && phaseTime >= current.recovery * recoveryLock)) && !motor.IsDashing && !skillCasting) TryStartBufferedAttack();
         if (phase != Phase.None) Tick();
         UpdateWeaponPose();
     }
@@ -193,8 +205,8 @@ public class PlayerCombat : MonoBehaviour
         // Aim: nearest enemy roughly where the player is pushing (or facing), else the push direction.
         Vector3 aim = motor.MoveInput.sqrMagnitude > 0.01f ? motor.MoveInput.normalized : transform.forward;
         Transform target = lockOn && lockOn.Target ? lockOn.Target.transform : FindSoftLockTarget(aim);
-        Vector3 face = target ? Flat(target.position - transform.position) : aim;
-        if (face.sqrMagnitude > 0.001f) transform.rotation = Quaternion.LookRotation(face);
+        attackTarget = target;
+        attackFacing = target ? Flat(target.position - transform.position) : aim;
 
         // Lunge toward the target but stop at hitting distance.
         float lunge = attack.lunge;
@@ -205,6 +217,7 @@ public class PlayerCombat : MonoBehaviour
     void Tick()
     {
         phaseTime += Time.deltaTime * SwingSpeed * (riposte && phase == Phase.Windup ? counterWindupSpeed : 1f);
+        if (phase != Phase.Recovery) TurnToAttack();
         switch (phase)
         {
             case Phase.Windup:
@@ -230,6 +243,13 @@ public class PlayerCombat : MonoBehaviour
         }
     }
 
+    void TurnToAttack()
+    {
+        if (attackTarget && phase == Phase.Windup) attackFacing = Flat(attackTarget.position - transform.position);
+        if (attackFacing.sqrMagnitude < 0.001f) return;
+        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(attackFacing), 1f - Mathf.Exp(-attackTurnSharpness * Time.deltaTime));
+    }
+
     void EndAttack()
     {
         riposte = false;
@@ -242,7 +262,8 @@ public class PlayerCombat : MonoBehaviour
     void CheckHits()
     {
         float s = transform.localScale.y;
-        Vector3 center = transform.position + transform.forward * (current.reach * s * 0.6f);
+        Vector3 dir0 = attackFacing.sqrMagnitude > 0.001f ? attackFacing.normalized : transform.forward;
+        Vector3 center = transform.position + dir0 * (current.reach * s * 0.6f);
         int n = Physics.OverlapSphereNonAlloc(center, current.radius * s, overlap, hitMask, QueryTriggerInteraction.Ignore);
         bool isHeavy = current == heavy || current == airSlam || riposte;
         bool any = false;
@@ -301,7 +322,7 @@ public class PlayerCombat : MonoBehaviour
             if (d == null || d.IsDead) continue;
             Vector3 to = Flat(d.transform.position - transform.position);
             float angle = Vector3.Angle(aim, to);
-            if (angle > softLockAngle) continue;
+            if (angle > softLockAngle && to.magnitude > autoFaceRange * transform.localScale.y) continue;
             float score = to.magnitude + angle * 0.05f; // prefer close, then centered
             if (score < bestScore) { bestScore = score; best = d.transform; }
         }

@@ -47,3 +47,5 @@ Desktop.ini
 
 __pycache__/
 *.pyc
+
+/Backups/

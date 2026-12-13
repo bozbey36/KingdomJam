@@ -7,7 +7,9 @@ public class MovementProfile : ScriptableObject
     [Header("Ground")]
     public float runSpeed = 6f;
     public float acceleration = 40f;
-    public float turnSpeed = 720f;
+    public float turnSpeed = 540f;
+    [Tooltip("Higher = snappier finish to a turn; the turn eases out as it nears the target.")]
+    public float turnSharpness = 10f;
 
     [Header("Jump")]
     public float jumpHeight = 1.6f;

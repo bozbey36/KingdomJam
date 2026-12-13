@@ -13,6 +13,8 @@ public class EnemyBrain : MonoBehaviour
 {
     const int MaxMeleeAttackers = 2;
     static readonly HashSet<EnemyBrain> meleeAttackers = new HashSet<EnemyBrain>();
+    static readonly HashSet<EnemyBrain> engaged = new HashSet<EnemyBrain>();
+    public static int Engaged => engaged.Count;
     static readonly int DissolveId = Shader.PropertyToID("_Dissolve");
 
     [SerializeField] float dissolveTime = 0.7f;
@@ -80,11 +82,17 @@ public class EnemyBrain : MonoBehaviour
         damageable.Damaged -= OnDamaged;
         damageable.Died -= OnDied;
         meleeAttackers.Remove(this);
+        engaged.Remove(this);
     }
 
     void Update()
     {
         if (damageable.IsDead) return;
+        if (IntroCinematic.Cutscene)
+        {
+            if (agent.isOnNavMesh) agent.ResetPath();
+            return;
+        }
         if (player == null)
         {
             var go = GameObject.FindWithTag("Player");
@@ -110,7 +118,7 @@ public class EnemyBrain : MonoBehaviour
             if (dist <= aggroRange) Aggro();
             return;
         }
-        if (dist > giveUpRange) { aggro = false; agent.ResetPath(); return; }
+        if (dist > giveUpRange) { aggro = false; engaged.Remove(this); agent.ResetPath(); return; }
 
         bool attacking = attack != null && attack.IsBusy;
         if (!attacking) meleeAttackers.Remove(this);
@@ -163,6 +171,7 @@ public class EnemyBrain : MonoBehaviour
     void Aggro()
     {
         aggro = true;
+        engaged.Add(this);
         nextAttackTime = Time.time + Random.Range(0.4f, 1f);
         if (heavyNotice) { StartCoroutine(Brace()); return; }
         if (body) StartCoroutine(Hop(0.35f, 0.25f)); // a little "!" hop when it notices you
@@ -187,6 +196,7 @@ public class EnemyBrain : MonoBehaviour
     void OnDied()
     {
         meleeAttackers.Remove(this);
+        engaged.Remove(this);
         if (agent.isOnNavMesh) agent.isStopped = true;
         HitStop.Do(deathFreeze);
         Sfx.Play("enemy_death", 0.8f);

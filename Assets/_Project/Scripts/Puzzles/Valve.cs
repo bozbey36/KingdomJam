@@ -21,6 +21,8 @@ public class Valve : Interactable
 
     public override string Prompt => "Hold: E";
     public override bool CanInteract => !locked;
+    public override string Hint => "TURN";
+    public override bool HintDone => locked;
 
     void Awake()
     {

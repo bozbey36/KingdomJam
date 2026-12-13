@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -16,9 +17,15 @@ public class PlayerHUD : MonoBehaviour
 
     [Tooltip("Spiritless: a marker at the top of the screen points to the spirit.")]
     [SerializeField] Transform spirit;
+    [SerializeField] float cmPerUnit = 6f;
 
     [SerializeField] Color goldColor = new Color(1f, 0.8f, 0.25f);
 
+    [Tooltip("Frame drawn over the bars: the gear and borders only, the slots cut out.")]
+    [SerializeField] Sprite frameTopSprite;
+    [SerializeField] Sprite skillFrameSprite;
+    [Tooltip("Skill icons in SpiritSkills.Skill order: Push, Pull, Lift, Barrage, Frenzy.")]
+    [SerializeField] Sprite[] skillIcons;
     [SerializeField] Sprite frameSprite, shieldSprite, shieldBackSprite, healthSprite, energySprite, energyBackSprite;
 
     SpiritLevel level;
@@ -35,15 +42,19 @@ public class PlayerHUD : MonoBehaviour
     Font font;
     Bar health, shield, energy;
     Image frame;
-    float calmSince, barAlpha = 1f;
     SkillBox[] slotBoxes;
     Text prompt;
     float promptUntil;
+    class Hint { public Text text; public Vector3 at; public float until; }
+    const float HintRange = 5f;
+    readonly Dictionary<Object, Hint> hints = new Dictionary<Object, Hint>();
+    readonly Stack<Text> hintPool = new Stack<Text>();
+    readonly List<Object> hintsDone = new List<Object>();
     Text banner;
     float bannerUntil, bannerPop;
     Image fade;
     float fadeTarget, fadeSpeed;
-    RectTransform compass;
+    RectTransform compass, compassTip;
     Text compassText;
     Camera mainCam;
 
@@ -65,6 +76,22 @@ public class PlayerHUD : MonoBehaviour
     }
 
     // Puzzle pieces call this every frame while the player can interact with them.
+    public static void ShowHint(Object owner, Vector3 world, string label, float range = HintRange)
+    {
+        if (!instance || !instance.vitals || string.IsNullOrEmpty(label)) return;
+        float s = instance.vitals.transform.localScale.y;
+        Vector3 d = world - instance.vitals.transform.position;
+        if (Mathf.Abs(d.y) > 3f * s || new Vector2(d.x, d.z).sqrMagnitude > range * range * s * s) return;
+        if (!instance.hints.TryGetValue(owner, out var h))
+        {
+            h = new Hint { text = instance.hintPool.Count > 0 ? instance.hintPool.Pop() : instance.MakeHint() };
+            instance.hints[owner] = h;
+        }
+        h.text.text = label;
+        h.at = world;
+        h.until = Time.unscaledTime + 0.1f;
+    }
+
     public static void ShowGold()
     {
         if (instance) instance.goldUntil = Mathf.Max(instance.goldUntil, Time.unscaledTime + 0.5f);
@@ -80,7 +107,7 @@ public class PlayerHUD : MonoBehaviour
     void Awake()
     {
         instance = this;
-        font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        font = UiKit.Font;
         var canvas = gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         var scaler = gameObject.AddComponent<CanvasScaler>();
@@ -99,10 +126,20 @@ public class PlayerHUD : MonoBehaviour
         shield = new Bar(this, "Shield", new Vector2(150f, 60f), new Vector2(480f, 35f), shieldColor, shieldSprite, shieldBackSprite);
         shield.Overlay();
         energy = new Bar(this, "Energy", new Vector2(180f, 130f), new Vector2(425f, 10f), energyColor, energySprite, energyBackSprite);
+        if (frameTopSprite)
+        {
+            var top = MakeImage("FrameTop", transform, Color.white);
+            top.sprite = frameTopSprite;
+            top.raycastTarget = false;
+            var tr = top.rectTransform;
+            tr.anchorMin = tr.anchorMax = tr.pivot = Vector2.zero;
+            tr.anchoredPosition = fr0.anchoredPosition;
+            tr.sizeDelta = fr0.sizeDelta;
+        }
         xpBar = new Bar(this, "Xp", new Vector2(150f, 30f), new Vector2(480f, 4f), new Color(0.5f, 1f, 0.95f));
         level = vitals ? vitals.GetComponent<SpiritLevel>() : null;
         if (level) level.LeveledUp += OnLeveledUp;
-        slotBoxes = new[] { new SkillBox(this, "Q", new Vector2(-240f, 70f)), new SkillBox(this, "R", new Vector2(-150f, 70f)), new SkillBox(this, "F", new Vector2(-60f, 70f)) };
+        slotBoxes = new[] { new SkillBox(this, "Skill1", new Vector2(-152f, 72f)), new SkillBox(this, "Skill2", new Vector2(-62f, 72f)) };
 
         // Gold: coin diamond + count, above the bars.
         goldIcon = MakeImage("GoldIcon", transform, goldColor).rectTransform;
@@ -125,16 +162,18 @@ public class PlayerHUD : MonoBehaviour
         pr.anchoredPosition = new Vector2(0f, 220f);
         pr.sizeDelta = new Vector2(600f, 50f);
 
-        // Compass marker to the spirit (spiritless only): a diamond on the top edge plus the distance.
+        // Compass marker to the spirit (spiritless only): a diamond on screen plus the distance.
         var marker = MakeImage("SpiritCompass", transform, shieldColor);
         compass = marker.rectTransform;
-        compass.anchorMin = compass.anchorMax = new Vector2(0.5f, 1f);
+        compass.anchorMin = compass.anchorMax = Vector2.zero;
         compass.sizeDelta = new Vector2(22f, 22f);
         compass.localRotation = Quaternion.Euler(0f, 0f, 45f);
         compassText = MakeText("Distance", transform, 20, TextAnchor.MiddleCenter);
         var cr = compassText.rectTransform;
-        cr.anchorMin = cr.anchorMax = new Vector2(0.5f, 1f);
-        cr.sizeDelta = new Vector2(120f, 30f);
+        cr.anchorMin = cr.anchorMax = Vector2.zero;
+        cr.sizeDelta = new Vector2(220f, 30f);
+        compassTip = MakeImage("SpiritCompassTip", compass, shieldColor).rectTransform;
+        compassTip.sizeDelta = new Vector2(10f, 10f);
         mainCam = Camera.main;
 
         banner = MakeText("Banner", transform, 56, TextAnchor.MiddleCenter);
@@ -170,22 +209,39 @@ public class PlayerHUD : MonoBehaviour
         float a = Mathf.MoveTowards(fade.color.a, fadeTarget, fadeSpeed * dt);
         fade.color = new Color(0f, 0f, 0f, a);
 
-        // Compass: horizontal position = angle between the camera's view and the spirit, clamped to the edges.
+        // Compass: sits on the spirit when visible, otherwise clamped to the screen edge pointing at it.
         bool showCompass = !bonded && spirit && mainCam;
         compass.gameObject.SetActive(showCompass);
         compassText.enabled = showCompass;
         if (!showCompass) return;
-        Vector3 to = spirit.position - mainCam.transform.position;
-        Vector3 fwd = mainCam.transform.forward;
-        to.y = fwd.y = 0f;
-        float angle = Vector3.SignedAngle(fwd, to, Vector3.up);
-        float half = 1920f * 0.5f - 60f;
-        float x = Mathf.Clamp(angle / 90f, -1f, 1f) * half;
+        Vector2 size = ((RectTransform)transform).rect.size;
+        Vector3 vp = mainCam.WorldToViewportPoint(spirit.position);
+        Vector2 p = new Vector2(vp.x - 0.5f, vp.y - 0.5f);
+        if (vp.z < 0f) p = -p;
+        float hx = 0.5f - 50f / size.x, hy = 0.5f - 60f / size.y;
+        bool onScreen = vp.z > 0f && Mathf.Abs(p.x) < hx && Mathf.Abs(p.y) < hy;
+        if (!onScreen)
+        {
+            if (p.sqrMagnitude < 1e-6f) p = Vector2.down;
+            p /= Mathf.Max(Mathf.Abs(p.x) / hx, Mathf.Abs(p.y) / hy);
+        }
+        Vector2 pos = (p + new Vector2(0.5f, 0.5f)) * size;
+        Vector2 dir = p.normalized;
         float pulse = 1f + 0.15f * Mathf.Sin(Time.unscaledTime * 5f);
-        compass.anchoredPosition = new Vector2(x, -40f);
+        compass.anchoredPosition = pos;
         compass.localScale = Vector3.one * pulse;
-        compassText.rectTransform.anchoredPosition = new Vector2(x, -72f);
-        compassText.text = Mathf.RoundToInt((spirit.position - vitals.transform.position).magnitude) + " m";
+        compassTip.gameObject.SetActive(!onScreen);
+        Vector2 local = Quaternion.Euler(0f, 0f, -45f) * (dir * 20f);
+        compassTip.anchoredPosition = local;
+        compassTip.anchorMin = compassTip.anchorMax = new Vector2(0.5f, 0.5f);
+        compassText.rectTransform.anchoredPosition = pos + (onScreen ? new Vector2(0f, -30f) : -dir * 46f);
+        Vector3 delta = spirit.position - vitals.transform.position;
+        float cm = delta.magnitude * cmPerUnit;
+        string dist = cm < 100f ? Mathf.RoundToInt(cm) + " cm" : (cm / 100f).ToString("0.0") + " m";
+        float rise = delta.y * cmPerUnit;
+        if (rise > 20f) dist += "  above";
+        else if (rise < -20f) dist += "  below";
+        compassText.text = dist;
     }
 
     void Update()
@@ -195,11 +251,6 @@ public class PlayerHUD : MonoBehaviour
         health.Set(vitals.Health / vitals.MaxHealth, true);
         shield.Set(bonded ? vitals.Shield / vitals.MaxShield : 0f, bonded);
         energy.Set(vitals.MaxEnergy > 0f ? vitals.Energy / vitals.MaxEnergy : 0f, bonded);
-        bool calm = vitals.Health >= vitals.MaxHealth && (!bonded || vitals.Shield >= vitals.MaxShield);
-        if (!calm) calmSince = Time.unscaledTime;
-        barAlpha = Mathf.MoveTowards(barAlpha, Time.unscaledTime - calmSince > 3f ? 0.35f : 1f, Time.unscaledDeltaTime * 2f);
-        health.Alpha = shield.Alpha = energy.Alpha = xpBar.Alpha = barAlpha;
-        frame.color = new Color(1f, 1f, 1f, barAlpha);
 
         // Low health: the bar pulses so it is felt without looking at the number.
         float hp = vitals.Health / vitals.MaxHealth;
@@ -210,11 +261,12 @@ public class PlayerHUD : MonoBehaviour
             for (int i = 0; i < slotBoxes.Length && i < skills.SlotCount; i++)
             {
                 var s = skills.SlotSkill(i);
-                slotBoxes[i].Set(skills.CooldownRatio(s), vitals.Energy >= skills.Cost(s), bonded, skills.IsActive(s));
+                slotBoxes[i].Set(skills.CooldownRatio(s), vitals.Energy >= skills.Cost(s), bonded, skills.IsActive(s), s == SpiritSkills.Skill.None, skillIcons != null && (int)s < skillIcons.Length ? skillIcons[(int)s] : null);
             }
         }
 
         prompt.enabled = Time.unscaledTime < promptUntil;
+        UpdateHints();
         UpdateLevel(bonded);
         UpdateGold();
         UpdateOverlays(bonded);
@@ -245,6 +297,40 @@ public class PlayerHUD : MonoBehaviour
     }
 
     // The number counts toward the real value (fast), and the icon and text pop on every change.
+    Text MakeHint()
+    {
+        var t = MakeText("Hint", transform, 26, TextAnchor.MiddleCenter);
+        t.rectTransform.anchorMin = t.rectTransform.anchorMax = Vector2.zero;
+        t.rectTransform.sizeDelta = new Vector2(240f, 40f);
+        t.rectTransform.SetSiblingIndex(0);
+        t.color = new Color(1f, 0.82f, 0.35f);
+        var arrow = MakeImage("Arrow", t.transform, t.color).rectTransform;
+        arrow.sizeDelta = new Vector2(14f, 14f);
+        arrow.anchoredPosition = new Vector2(0f, -26f);
+        arrow.localRotation = Quaternion.Euler(0f, 0f, 45f);
+        UiKit.AddOutline(arrow.gameObject);
+        return t;
+    }
+
+    void UpdateHints()
+    {
+        Vector2 size = ((RectTransform)transform).rect.size;
+        float bob = 8f * Mathf.Sin(Time.unscaledTime * 4f);
+        Vector3 pulse = Vector3.one * (1f + 0.08f * Mathf.Sin(Time.unscaledTime * 8f));
+        hintsDone.Clear();
+        foreach (var kv in hints)
+        {
+            var h = kv.Value;
+            Vector3 vp = mainCam ? mainCam.WorldToViewportPoint(h.at) : Vector3.back;
+            bool show = Time.unscaledTime < h.until;
+            if (!show || !kv.Key) { hintsDone.Add(kv.Key); h.text.gameObject.SetActive(false); hintPool.Push(h.text); continue; }
+            h.text.gameObject.SetActive(vp.z > 0f);
+            h.text.rectTransform.anchoredPosition = new Vector2(vp.x * size.x, vp.y * size.y + bob);
+            h.text.rectTransform.localScale = pulse;
+        }
+        foreach (var k in hintsDone) hints.Remove(k);
+    }
+
     void UpdateGold()
     {
         if (!wallet) return;
@@ -274,8 +360,7 @@ public class PlayerHUD : MonoBehaviour
         t.fontSize = size;
         t.alignment = anchor;
         t.color = Color.white;
-        var shadow = go.AddComponent<Shadow>();
-        shadow.effectDistance = new Vector2(2f, -2f);
+        UiKit.AddOutline(go);
         return t;
     }
 
@@ -388,25 +473,40 @@ public class PlayerHUD : MonoBehaviour
         readonly Image frame, cooldownImage, icon;
         readonly Color iconColor;
         readonly Text label;
+        readonly bool sprited;
+        readonly string action;
+        readonly Color baseColor;
+        readonly float cooldownInset;
         float pop;
         bool wasReady = true;
 
         public SkillBox(PlayerHUD hud, string key, Vector2 pos)
         {
-            frame = MakeImage("Skill_" + key, hud.transform, new Color(0f, 0f, 0f, 0.55f));
+            action = key;
+            sprited = hud.skillFrameSprite;
+            baseColor = sprited ? Color.white : new Color(0f, 0f, 0f, 0.55f);
+            frame = MakeImage("Skill_" + key, hud.transform, baseColor);
+            frame.sprite = hud.skillFrameSprite;
             box = frame.rectTransform;
             box.anchorMin = box.anchorMax = new Vector2(1f, 0f);
             box.pivot = new Vector2(0.5f, 0.5f);
             box.anchoredPosition = pos;
-            box.sizeDelta = new Vector2(70f, 70f);
+            box.sizeDelta = sprited ? new Vector2(80f, 76f) : new Vector2(70f, 70f);
+            float inner = sprited ? 12f : 8f;
             iconColor = hud.shieldColor;
             icon = MakeImage("Icon", box, iconColor);
-            Inset(icon.rectTransform, 8f);
+            Inset(icon.rectTransform, inner + 2f);
+            icon.preserveAspect = true;
             cooldownImage = MakeImage("Cooldown", box, new Color(0f, 0f, 0f, 0.7f));
             cooldown = cooldownImage.rectTransform;
-            label = hud.MakeText("Key", box, 26, TextAnchor.MiddleCenter);
-            Inset(label.rectTransform, 0f);
-            label.text = key;
+            cooldownInset = inner;
+            label = hud.MakeText("Key", box, 22, TextAnchor.LowerCenter);
+            var lr = label.rectTransform;
+            lr.anchorMin = new Vector2(0f, 1f);
+            lr.anchorMax = Vector2.one;
+            lr.pivot = new Vector2(0.5f, 0f);
+            lr.anchoredPosition = new Vector2(0f, 2f);
+            lr.sizeDelta = new Vector2(0f, 28f);
         }
 
         static void Inset(RectTransform r, float inset)
@@ -417,13 +517,27 @@ public class PlayerHUD : MonoBehaviour
             r.offsetMax = new Vector2(-inset, -inset);
         }
 
-        public void Set(float cooldownRatio, bool affordable, bool bonded, bool active)
+        public void Set(float cooldownRatio, bool affordable, bool bonded, bool active, bool empty, Sprite iconSprite)
         {
-            icon.color = bonded && affordable ? iconColor : Color.Lerp(iconColor, new Color(0.35f, 0.35f, 0.38f), 0.75f);
+            label.text = ControlBindings.KeyboardKey(action);
+            icon.enabled = !empty;
+            if (empty)
+            {
+                cooldownImage.enabled = false;
+                box.localScale = Vector3.one;
+                frame.color = baseColor;
+                label.color = new Color(1f, 1f, 1f, 0.25f);
+                return;
+            }
+            cooldownImage.enabled = true;
+            icon.sprite = iconSprite;
+            Color tint = iconSprite ? Color.white : iconColor;
+            icon.color = bonded && affordable ? tint : Color.Lerp(tint, new Color(0.35f, 0.35f, 0.38f), 0.75f);
             // Dark overlay shrinks from the top as the cooldown runs out.
             cooldown.anchorMin = Vector2.zero;
             cooldown.anchorMax = new Vector2(1f, bonded ? Mathf.Clamp01(cooldownRatio) : 1f);
-            cooldown.offsetMin = cooldown.offsetMax = Vector2.zero;
+            cooldown.offsetMin = new Vector2(cooldownInset, cooldownInset);
+            cooldown.offsetMax = new Vector2(-cooldownInset, -cooldownInset);
 
             bool ready = bonded && affordable && cooldownRatio <= 0f;
             if (ready && !wasReady) pop = 1f; // "ready" pop
@@ -431,7 +545,7 @@ public class PlayerHUD : MonoBehaviour
             pop = Mathf.Lerp(pop, 0f, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
             box.localScale = Vector3.one * (1f + 0.25f * pop);
 
-            frame.color = Color.Lerp(new Color(0f, 0f, 0f, 0.55f), Color.white, pop * 0.8f);
+            frame.color = sprited ? Color.Lerp(baseColor, new Color(1.3f, 1.3f, 1.3f), pop) : Color.Lerp(baseColor, Color.white, pop * 0.8f);
             // Running (spin / frenzy): the frame throbs orange until it ends.
             if (active) frame.color = Color.Lerp(new Color(1f, 0.45f, 0.15f, 0.6f), new Color(1f, 0.7f, 0.3f, 1f), 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 12f));
             label.color = ready || active ? Color.white : new Color(1f, 1f, 1f, 0.4f);

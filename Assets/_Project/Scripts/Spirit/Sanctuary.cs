@@ -30,10 +30,12 @@ public class Sanctuary : MonoBehaviour
     {
         Sanctuary bestUnsolved = null, bestSolved = null;
         float unsolvedDist = float.MaxValue, solvedDist = float.MaxValue;
+        var guarded = new System.Collections.Generic.HashSet<Sanctuary>();
+        foreach (var l in FindObjectsByType<SanctuaryLock>()) if (l.Guarded && l.Sanctuary) guarded.Add(l.Sanctuary);
         foreach (var s in FindObjectsByType<Sanctuary>())
         {
             float d = (s.transform.position - from).sqrMagnitude;
-            if (!s.solved && d < unsolvedDist) { unsolvedDist = d; bestUnsolved = s; }
+            if (!s.solved && !guarded.Contains(s) && d < unsolvedDist) { unsolvedDist = d; bestUnsolved = s; }
             if (s.solved && d < solvedDist) { solvedDist = d; bestSolved = s; }
         }
         return bestUnsolved ? bestUnsolved : bestSolved;

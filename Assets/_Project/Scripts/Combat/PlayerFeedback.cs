@@ -28,6 +28,13 @@ public class PlayerFeedback : MonoBehaviour
     [SerializeField] float flashTime = 0.12f;
     [SerializeField] Color shieldFlash = new Color(0.31f, 0.89f, 0.82f);
     [SerializeField] Color healthFlash = new Color(1f, 0.2f, 0.15f);
+    [Tooltip("Glow strength of the hurt flash (HDR emission), so it reads on the textured body.")]
+    [SerializeField] float flashGlow = 1.6f;
+    [Tooltip("Camera FOV punch in degrees when hit.")]
+    [SerializeField] float hurtKick = 2.5f;
+    [Tooltip("Gamepad rumble strength and length when hit.")]
+    [SerializeField] float hurtRumble = 0.5f;
+    [SerializeField] float rumbleTime = 0.15f;
 
     [Header("Bond break")]
     [SerializeField] float bondBreakSlowTime = 0.8f;
@@ -38,12 +45,14 @@ public class PlayerFeedback : MonoBehaviour
     public event Action PerfectDodged;
 
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
 
     PlayerMotor motor;
     PlayerVitals vitals;
     MaterialPropertyBlock block;
     float flashUntil = float.NegativeInfinity;
     bool flashing;
+    float rumbleUntil;
 
     void Awake()
     {
@@ -64,6 +73,8 @@ public class PlayerFeedback : MonoBehaviour
         motor.DashStarted -= OnDashStarted;
         vitals.Damaged -= OnDamaged;
         vitals.BondBroken -= OnBondBroken;
+        if (rumbleUntil > 0f) UnityEngine.InputSystem.Gamepad.current?.SetMotorSpeeds(0f, 0f);
+        rumbleUntil = 0f;
     }
 
     void OnDashStarted()
@@ -93,6 +104,17 @@ public class PlayerFeedback : MonoBehaviour
         HitStop.Do(hurtFreeze);
         Shake(hurtShake * Mathf.Clamp(amount / 20f, 0.5f, 1.5f));
         Flash(shieldHit ? shieldFlash : healthFlash);
+        float weight = Mathf.Clamp(amount / 20f, 0.6f, 1.5f);
+        CameraFeel.Kick(hurtKick * weight * (shieldHit ? 1f : 1.4f));
+        Rumble(hurtRumble * weight * (shieldHit ? 0.7f : 1f));
+    }
+
+    void Rumble(float strength)
+    {
+        var pad = UnityEngine.InputSystem.Gamepad.current;
+        if (pad == null || strength <= 0f) return;
+        pad.SetMotorSpeeds(strength * 0.6f, strength);
+        rumbleUntil = Time.unscaledTime + rumbleTime;
     }
 
     void OnBondBroken()
@@ -110,7 +132,8 @@ public class PlayerFeedback : MonoBehaviour
     {
         if (!bodyRenderer) return;
         bodyRenderer.GetPropertyBlock(block);
-        block.SetColor(BaseColorId, color);
+        block.SetColor(BaseColorId, Color.Lerp(Color.white, color, 0.5f));
+        block.SetColor(EmissionId, color * flashGlow);
         bodyRenderer.SetPropertyBlock(block);
         flashing = true;
         flashUntil = Time.unscaledTime + flashTime;
@@ -118,6 +141,11 @@ public class PlayerFeedback : MonoBehaviour
 
     void Update()
     {
+        if (rumbleUntil > 0f && Time.unscaledTime >= rumbleUntil)
+        {
+            rumbleUntil = 0f;
+            UnityEngine.InputSystem.Gamepad.current?.SetMotorSpeeds(0f, 0f);
+        }
         if (!flashing || Time.unscaledTime < flashUntil) return;
         flashing = false;
         bodyRenderer.SetPropertyBlock(null);

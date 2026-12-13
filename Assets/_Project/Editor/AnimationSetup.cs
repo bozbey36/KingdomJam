@@ -29,7 +29,7 @@ public static class AnimationSetup
                 { "Jump", "Jump_Start" }, { "Air", "Jump_Loop" }, { "AirJump", "NinjaJump_Start" }, { "Land", "Jump_Land" },
                 { "Roll", "Roll" }, { "Hit", "Hit_Chest" }, { "Death", "Death01" }, { "Cast", "Spell_Simple_Shoot" },
                 { "Light1", null }, { "Light2", null }, { "Light3", null }, { "Light4", null },
-                { "Heavy", null }, { "Air1", null }, { "Air2", null }, { "Slam", null },
+                { "Heavy", null }, { "Air1", null }, { "Air2", null }, { "Slam", null }, { "Push", "Push_Loop" },
             });
         var enemyStates = new Dictionary<string, string>
         {

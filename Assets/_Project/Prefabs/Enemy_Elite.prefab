@@ -301,6 +301,14 @@ PrefabInstance:
       propertyPath: attackClip
       value: 
       objectReference: {fileID: 7400000, guid: 5f78c527d03836a439820eed9b697fb1, type: 2}
+    - target: {fileID: 5321442943312155770, guid: f974fdb5714027b4d96757438c1bee82, type: 3}
+      propertyPath: heavyKnockdown
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5321442943312155770, guid: f974fdb5714027b4d96757438c1bee82, type: 3}
+      propertyPath: parryKnockdown
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 5539154923918949841, guid: f974fdb5714027b4d96757438c1bee82, type: 3}
       propertyPath: m_LocalScale.x
       value: 1.9
@@ -379,7 +387,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6385160724362696626, guid: f974fdb5714027b4d96757438c1bee82, type: 3}
       propertyPath: parriedStun
-      value: 0.9
+      value: 1.7
       objectReference: {fileID: 0}
     - target: {fileID: 6385160724362696626, guid: f974fdb5714027b4d96757438c1bee82, type: 3}
       propertyPath: moves.Array.size

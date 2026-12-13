@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 
 // The spirit's special skills. Each costs energy and has a cooldown; only usable while bonded.
 // Cooldowns pause while the spirit is away and continue where they were when it returns.
-// Three slots (Q / LB, R / RB, F / LT) hold any of the skills; level-up cards will fill them later.
+// Two slots (Q / LB, R / RB) hold any of the skills; the game starts with both empty and level-up cards fill them.
 // - Push: short charge-up, then a shockwave that throws every enemy around the player outward.
 // - Pull: the spirit darts to the locked (or aimed-at) enemy and yanks it to the player.
 // - Lift: enemies in a cone in front are thrown into the air and the player leaps up with them (AirCombo).
@@ -84,8 +84,8 @@ public class SpiritSkills : MonoBehaviour
     public enum Skill { Push, Pull, Lift, Barrage, Frenzy, None }
     public const int SkillCount = 5;
 
-    [Tooltip("Skill in each slot: Q / LB, R / RB, F / LT. None = empty, filled by a level-up card.")]
-    [SerializeField] Skill[] slots = { Skill.Push, Skill.Pull, Skill.None };
+    [Tooltip("Skill in each slot: Q / LB, R / RB. None = empty, filled by a level-up card.")]
+    [SerializeField] Skill[] slots = { Skill.None, Skill.None };
 
     public int SlotCount => slots.Length;
     public Skill SlotSkill(int slot) => slots[slot];
@@ -686,12 +686,7 @@ public class SpiritSkills : MonoBehaviour
 
     Material MakeFxMaterial(Texture2D texture)
     {
-        var source = flameMaterial ? flameMaterial : fxMaterial;
-        var m = source ? new Material(source) : new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
-        if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", texture);
-        if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", texture);
-        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
-        return m;
+        return HitFX.Additive(flameMaterial ? flameMaterial : fxMaterial, texture);
     }
 
     static Texture2D MakeTexture(bool fist)

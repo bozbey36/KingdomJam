@@ -1468,6 +1468,7 @@ MonoBehaviour:
   energyColor: {r: 0.88, g: 0.66, b: 0.23, a: 1}
   disabledColor: {r: 0.35, g: 0.35, b: 0.38, a: 1}
   spirit: {fileID: 1456916269}
+  cmPerUnit: 6
   goldColor: {r: 1, g: 0.8, b: 0.25, a: 1}
   frameSprite: {fileID: 21300000, guid: 53dae3ccacd011e418c2651d2730c4e5, type: 3}
   shieldSprite: {fileID: 21300000, guid: 45bf6ebbdf14ebd47980f557ee103726, type: 3}
@@ -3080,7 +3081,6 @@ MonoBehaviour:
   body: {fileID: 1362347310}
   tellColor: {r: 1, g: 0.55, b: 0.1, a: 1}
   cueColor: {r: 1, g: 0.95, b: 0.7, a: 1}
-  cueTime: 0.2
   leanBack: 20
   leanForward: 25
 --- !u!114 &486842254
@@ -7031,6 +7031,7 @@ MonoBehaviour:
   coinPrefab: {fileID: 7596922760211623935, guid: 526c06e84af797f41af870043c95dc08, type: 3}
   goldReward: 50
   xpReward: 30
+  growthPoints: 5
 --- !u!1 &944913447
 GameObject:
   m_ObjectHideFlags: 0
@@ -8795,6 +8796,7 @@ MonoBehaviour:
   coinPrefab: {fileID: 7596922760211623935, guid: 526c06e84af797f41af870043c95dc08, type: 3}
   goldReward: 50
   xpReward: 30
+  growthPoints: 5
 --- !u!1 &1104351634
 GameObject:
   m_ObjectHideFlags: 0
@@ -9232,6 +9234,8 @@ MonoBehaviour:
   restPose: {x: 40, y: 30}
   baseAttackSpeed: 1
   frenzyColor: {r: 1, g: 0.45, b: 0.15, a: 1}
+  attackTurnSharpness: 25
+  autoFaceRange: 2.5
 --- !u!114 &1139885025
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -9556,7 +9560,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c39584151976e424492f1aeafbad8b1e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Growth
-  killsNeeded: 060000000e00000018000000i
+  pointsNeeded: 0a0000001600000022000000i
   sizes:
   - 1.2
   - 1.4
@@ -9565,6 +9569,10 @@ MonoBehaviour:
   - Feel that? Our bond is fixing you!
   - Bigger! Keep it up, I can feel it!
   - Together, we're whole again!
+  heroLines:
+  - My boots fit again! Well... almost.
+  - Ha! The dust bunnies should be scared of ME now.
+  - 
   growTime: 1.2
 --- !u!114 &1139885038
 MonoBehaviour:
@@ -9596,7 +9604,6 @@ MonoBehaviour:
   cooldown: 0.45
   energyReward: 12
   counterWindow: 1.1
-  breakWindow: 0.45
   fxPrefab: {fileID: 325816319953105909, guid: eb92b38c687e85a4eab13c94aa146deb, type: 3}
 --- !u!1 &1164206182
 GameObject:
@@ -10033,6 +10040,7 @@ MonoBehaviour:
   latch: 1
   idleColor: {r: 0.3, g: 0.3, b: 0.35, a: 1}
   litColor: {r: 1, g: 0.9, b: 0.5, a: 1}
+  idleGlow: {r: 0.25, g: 0.55, b: 0.75, a: 1}
 --- !u!1 &1213736131
 GameObject:
   m_ObjectHideFlags: 0
@@ -11999,6 +12007,7 @@ MonoBehaviour:
   coinPrefab: {fileID: 7596922760211623935, guid: 526c06e84af797f41af870043c95dc08, type: 3}
   goldReward: 50
   xpReward: 30
+  growthPoints: 5
 --- !u!1 &1445355996
 GameObject:
   m_ObjectHideFlags: 0
@@ -12159,6 +12168,11 @@ MonoBehaviour:
   flightSpeed: 25
   fleeArcHeight: 8
   trail: {fileID: 1456916266}
+  trailFadeTime: 0.5
+  fleeTrailHold: 3
+  walkHalfHeight: 0.35
+  walkSideDistance: 1.1
+  airGrace: 0.6
 --- !u!96 &1456916266
 TrailRenderer:
   serializedVersion: 4
@@ -15873,7 +15887,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1848493286}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.50000006, y: 0.49999988, z: 0.50000006, w: -0.5}
+  m_LocalRotation: {x: 0.5, y: 0.5, z: 0.5, w: 0.5}
   m_LocalPosition: {x: 0, y: 0, z: -0.1}
   m_LocalScale: {x: 0.62, y: 0.62, z: 0.62}
   m_ConstrainProportionsScale: 0
@@ -15931,6 +15945,11 @@ MonoBehaviour:
   pivot: {fileID: 0}
   step: 45
   turnTime: 0.25
+  carryable: 0
+  startSocket: {fileID: 0}
+  glass: {fileID: 0}
+  takeHold: 0.45
+  carryOffset: {x: 0, y: 0.1, z: 0.95}
 --- !u!1 &1883320664
 GameObject:
   m_ObjectHideFlags: 0
@@ -16866,6 +16885,9 @@ MonoBehaviour:
   mask:
     serializedVersion: 2
     m_Bits: 4294967295
+  power: {fileID: 0}
+  lamp: {fileID: 0}
+  lampIntensity: 4
 --- !u!120 &1958953014
 LineRenderer:
   serializedVersion: 3
@@ -18035,6 +18057,8 @@ MonoBehaviour:
   inputs:
   - {fileID: 155545186}
   requireAll: 1
+  invert: 0
+  inputLamps: []
   door: {fileID: 2035327658}
   doorRenderer: {fileID: 2035327659}
   openOffset: {x: 0, y: 4, z: 0}
@@ -18258,6 +18282,155 @@ Transform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2087741552}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &2096676039
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2096676042}
+  - component: {fileID: 2096676041}
+  - component: {fileID: 2096676040}
+  m_Layer: 0
+  m_Name: Music
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2096676040
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2096676039}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f5275701ee44f8743a998a2e0d4a2510, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MusicPlayer
+  clip: {fileID: 8300000, guid: 9dc2bddc6a22a224398ba85071a509f5, type: 3}
+  combatClip: {fileID: 8300000, guid: 139588cdc6764f349883d257337107a0, type: 3}
+  volume: 0.6
+  fadeTime: 3
+  combatFadeIn: 1.5
+  combatHold: 5
+  loopOverlap: 2.5
+--- !u!82 &2096676041
+AudioSource:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2096676039}
+  m_Enabled: 1
+  serializedVersion: 4
+  OutputAudioMixerGroup: {fileID: 0}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 0}
+  m_PlayOnAwake: 1
+  m_Volume: 1
+  m_Pitch: 1
+  Loop: 0
+  Mute: 0
+  Spatialize: 0
+  SpatializePostEffects: 0
+  Priority: 128
+  DopplerLevel: 1
+  MinDistance: 1
+  MaxDistance: 500
+  Pan2D: 0
+  rolloffMode: 0
+  BypassEffects: 0
+  BypassListenerEffects: 0
+  BypassReverbZones: 0
+  rolloffCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  panLevelCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  spreadCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  reverbZoneMixCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+--- !u!4 &2096676042
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2096676039}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -18938,3 +19111,4 @@ SceneRoots:
   - {fileID: 296783019}
   - {fileID: 36986094}
   - {fileID: 2087741554}
+  - {fileID: 2096676042}

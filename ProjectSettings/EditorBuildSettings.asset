@@ -6,10 +6,10 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/_Project/Scenes/Blockout_Workshop.unity
-    guid: e1b7739a7847326488b33c84f8cd3eb4
+    path: Assets/_Project/Scenes/MainMenu.unity
+    guid: 96f07432097dc4641bd45b72ad38d44f
   - enabled: 1
-    path: Assets/_Project/Scenes/Graybox_Movement.unity
-    guid: 43dfb3907ef2c1f4185d604529643d23
+    path: Assets/_Project/Scenes/Main_Room.unity
+    guid: 950d7a6d08badc749864fb561f0aeff6
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

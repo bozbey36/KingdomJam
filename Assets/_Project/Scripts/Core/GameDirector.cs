@@ -116,7 +116,10 @@ public class GameDirector : MonoBehaviour
     {
         if (won) return;
         won = true;
-        HitStop.Slow(1.5f, 0.3f);
-        PlayerHUD.ShowBanner("Whole again!\n<size=28>Enter: restart</size>", 0f);
+        Sfx.Play("bond", 1f, 0.8f);
+        const string credits = "Whole again!\n<size=26>Code: Bozhan\nLevels, Props & Music: Efe\nUI & Puzzle Props: Ahmet</size>\n<size=22>Thanks for playing!  Enter: restart</size>";
+        var intro = FindAnyObjectByType<IntroCinematic>();
+        if (intro) intro.ShowCredits(credits);
+        else PlayerHUD.ShowBanner(credits, 0f);
     }
 }

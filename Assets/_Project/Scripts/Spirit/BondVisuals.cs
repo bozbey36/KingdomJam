@@ -18,6 +18,8 @@ public class BondVisuals : MonoBehaviour
     [SerializeField] Color spiritlessBody = new Color(0.6f, 0.63f, 0.72f);
     [SerializeField] float transitionTime = 0.6f;
     [SerializeField] float moteRate = 16f;
+    [SerializeField] Color streakColor = new Color(0.85f, 0.9f, 1f, 0.55f);
+    [SerializeField] float streakRate = 40f;
 
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     static readonly int IntensityId = Shader.PropertyToID("_Intensity");
@@ -26,6 +28,9 @@ public class BondVisuals : MonoBehaviour
     Material bodyMat, aura;
     Renderer shell;
     ParticleSystem motes;
+    ParticleSystem streaks;
+    PlayerMotor motor;
+    float streakDebt;
     Color bodyBase;
     float bond = 1f, flare;
 
@@ -37,6 +42,8 @@ public class BondVisuals : MonoBehaviour
         bodyBase = bodyMat.GetColor(BaseColorId);
         MakeShell();
         MakeMotes();
+        motor = GetComponent<PlayerMotor>();
+        MakeStreaks();
     }
 
     void OnEnable()
@@ -83,6 +90,7 @@ public class BondVisuals : MonoBehaviour
 
         var emission = motes.emission;
         emission.rateOverTime = moteRate * strength;
+        EmitStreaks(1f - b);
     }
 
     // A second renderer on the same skeleton with the aura material: follows every animation for free.
@@ -105,6 +113,60 @@ public class BondVisuals : MonoBehaviour
         for (int i = 0; i < mats.Length; i++) mats[i] = aura;
         smr.sharedMaterials = mats;
         shell = smr;
+    }
+
+    void EmitStreaks(float spiritless)
+    {
+        if (!motor || Time.timeScale <= 0f) return;
+        Vector3 v = motor.Velocity;
+        v.y = 0f;
+        float speed = v.magnitude;
+        if (spiritless < 0.05f || speed < 2f) { streakDebt = 0f; return; }
+        float scale = transform.localScale.y;
+        Vector3 dir = v / speed;
+        Vector3 side = Vector3.Cross(Vector3.up, dir);
+        streakDebt += streakRate * spiritless * Mathf.Clamp01((speed - 2f) / 5f) * Time.deltaTime;
+        var p = new ParticleSystem.EmitParams { applyShapeToPosition = false };
+        for (; streakDebt >= 1f; streakDebt -= 1f)
+        {
+            float a = Random.Range(0f, Mathf.PI * 2f);
+            float r = Random.Range(0.75f, 1.05f);
+            Vector3 ring = side * (Mathf.Cos(a) * r * 0.8f) + Vector3.up * (Mathf.Sin(a) * r);
+            p.position = transform.position + (ring - dir * Random.Range(0.4f, 1.1f)) * scale;
+            p.velocity = -dir * Random.Range(8f, 13f) * scale;
+            p.startSize = Random.Range(0.03f, 0.05f) * scale;
+            p.startLifetime = Random.Range(0.15f, 0.25f);
+            streaks.Emit(p, 1);
+        }
+    }
+
+    void MakeStreaks()
+    {
+        var go = new GameObject("SpeedStreaks");
+        go.transform.SetParent(transform, false);
+        streaks = go.AddComponent<ParticleSystem>();
+        streaks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = streaks.main;
+        main.playOnAwake = false;
+        main.startColor = streakColor;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 200;
+        var emission = streaks.emission;
+        emission.enabled = false;
+        var shape = streaks.shape;
+        shape.enabled = false;
+        var color = streaks.colorOverLifetime;
+        color.enabled = true;
+        var fade = new Gradient();
+        fade.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                     new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(0f, 1f) });
+        color.color = fade;
+        var r = go.GetComponent<ParticleSystemRenderer>();
+        r.renderMode = ParticleSystemRenderMode.Stretch;
+        r.velocityScale = 0.07f;
+        r.lengthScale = 2f;
+        r.sharedMaterial = moteMaterial;
+        streaks.Play();
     }
 
     void MakeMotes()

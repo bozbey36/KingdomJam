@@ -74,11 +74,12 @@ public class CameraFeel : MonoBehaviour
         if (pad != null && pad.rightStick.ReadValue().sqrMagnitude > 0.01f) usingGamepad = true;
         else if (mouse != null && mouse.delta.ReadValue().sqrMagnitude > 0f) usingGamepad = false;
 
-        float s = usingGamepad ? gamepadSensitivity : mouseSensitivity;
+        float s = (usingGamepad ? gamepadSensitivity : mouseSensitivity) * GameSettings.Sensitivity;
+        bool invert = invertY != GameSettings.InvertY;
         foreach (var c in lookInput.Controllers)
         {
             if (c.Name == "Look Orbit X") c.Input.Gain = s;
-            else if (c.Name == "Look Orbit Y") c.Input.Gain = invertY ? s : -s;
+            else if (c.Name == "Look Orbit Y") c.Input.Gain = invert ? s : -s;
         }
     }
 

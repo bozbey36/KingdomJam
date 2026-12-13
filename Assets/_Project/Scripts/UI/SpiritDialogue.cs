@@ -4,10 +4,10 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // Placeholder spirit portrait + speech box, built in code (Ahmet's art replaces the drawn face later).
-// - Portrait (bottom right, above the skills): the spirit's face follows the shield.
-//   Calm (> 66%) -> worried (> 33%) -> scared and trembling (> 0) -> gone (spiritless: grey, eyes closed, faded).
+// - Portrait (bottom right, above the skills): the 3D spirit model (SpiritPortrait) follows the shield.
+//   Calm -> trembling when the shield is low -> gone (spiritless: it flees upward and the frame greys out).
 // - Speech: a box slides in from the right edge, the line types out letter by letter with a blip per letter
-//   (longer pauses after punctuation), the face's mouth flaps while it talks, then the box slides back out.
+//   (longer pauses after punctuation), the spirit bobs with each blip while it talks, then the box slides back out.
 // Lines are set in the Inspector (one is picked at random, never the same twice in a row).
 // Other code can make the spirit talk with SpiritDialogue.Say("...").
 public class SpiritDialogue : MonoBehaviour
@@ -44,24 +44,44 @@ public class SpiritDialogue : MonoBehaviour
     [Tooltip("Letters per second while typing.")]
     [SerializeField] float typeSpeed = 32f;
     [Tooltip("Seconds the full line stays up: this plus a little per letter.")]
-    [SerializeField] float holdTime = 1.8f;
+    [SerializeField] float holdTime = 3.2f;
+    [SerializeField] float perLetter = 0.045f;
+    [Tooltip("Quiet seconds between two lines.")]
+    [SerializeField] float lineGap = 2.5f;
+    [Header("Art (Ahmet)")]
+    [SerializeField] Sprite spiritFrame;
+    [SerializeField] Sprite spiritBox;
+    [SerializeField] Sprite spiritBack;
+    [SerializeField] Sprite heroFrame;
+    [SerializeField] Sprite heroBox;
+    [SerializeField] Sprite heroBack;
 
     static readonly Color Teal = new Color(0.31f, 0.89f, 0.82f);
     static readonly Color Warm = new Color(1f, 0.72f, 0.35f);
     static readonly Color Grey = new Color(0.45f, 0.47f, 0.52f);
     static readonly Color Panel = new Color(0.04f, 0.06f, 0.08f, 1f); // opaque: the teal border behind must not tint it
     const float SlideTime = 0.28f;
-    const float BoxWidth = 620f;
+    const float BoxWidth = 560f;
+    const float BoxHeight = 229f;
+    const float PortraitScale = 0.42f;
+    const float PortraitRight = 20f;
+    const float BoxGap = 8f;
+    const float DialogueY = 225f;
     static SpiritDialogue instance;
 
     // Portrait
-    RectTransform face;
-    Image frame, body, halo, eyeL, eyeR, mouth, browL, browR;
-    float calm = 1f, scared, gone, mouthOpen;
+    Image frame, portraitBack;
+    RectTransform portraitView;
+    SpiritPortrait portrait;
+    HeroPortrait heroPortrait;
+    RectTransform portraitRoot;
+    float gone, swap;
+
+    public static event System.Action Blip;
     // Speech box
     RectTransform box;
     Text nameText, lineText;
-    Image border;
+    Image border, boxBack;
     bool heroSpeaking;
     string line = "";
     float shown, holdUntil, slide, nextBlip;
@@ -70,18 +90,35 @@ public class SpiritDialogue : MonoBehaviour
     int breaks, restores;
     string[] allBreakLines, allRestoreLines;
 
-    public static void Say(string text)
+    struct Pending { public string text, hero; public float at; }
+    readonly List<Pending> pending = new List<Pending>();
+    float quietUntil;
+
+    static bool InCombat => EnemyBrain.Engaged > 0;
+
+    public static void Say(string text, bool force = false)
     {
-        if (instance) instance.Speak(text);
+        if (instance) instance.Request(text, null, force);
     }
 
-    public static void SayAs(string speaker, string text)
+    public static void SayAs(string speaker, string text, bool force = false)
     {
-        if (!instance) return;
-        instance.Speak(text);
-        instance.heroSpeaking = true;
-        instance.nameText.text = speaker;
-        instance.nameText.color = instance.border.color = Warm;
+        if (instance) instance.Request(text, speaker, force);
+    }
+
+    void Request(string text, string hero, bool force)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        if (!force && (speaking || InCombat || Time.unscaledTime < quietUntil))
+        {
+            if (pending.Count < 3 && text != line && !pending.Exists(p => p.text == text)) pending.Add(new Pending { text = text, hero = hero, at = Time.unscaledTime });
+            return;
+        }
+        Speak(text);
+        if (hero == null) return;
+        heroSpeaking = true;
+        nameText.text = hero;
+        SkinBox(true);
     }
 
     public static bool Speaking => instance && instance.speaking;
@@ -110,9 +147,9 @@ public class SpiritDialogue : MonoBehaviour
         vitals.BondRestored -= OnBondRestored;
     }
 
-    void OnBondBroken() => Speak(Pick(++breaks > 1 ? allBreakLines ??= bondBreakLines.Concat(repeatBreakLines).ToArray() : bondBreakLines));
+    void OnBondBroken() => Request(++breaks > 2 ? null : Pick(breaks > 1 ? allBreakLines ??= bondBreakLines.Concat(repeatBreakLines).ToArray() : bondBreakLines), null, false);
 
-    void OnBondRestored() => Speak(Pick(++restores > 1 ? allRestoreLines ??= bondRestoreLines.Concat(repeatRestoreLines).ToArray() : bondRestoreLines));
+    void OnBondRestored() => Request(++restores > 2 ? null : Pick(restores > 1 ? allRestoreLines ??= bondRestoreLines.Concat(repeatRestoreLines).ToArray() : bondRestoreLines), null, false);
 
     string Pick(string[] lines)
     {
@@ -133,7 +170,7 @@ public class SpiritDialogue : MonoBehaviour
         holdUntil = float.PositiveInfinity;
         nameText.text = speakerName;
         heroSpeaking = false;
-        nameText.color = border.color = Teal;
+        SkinBox(false);
     }
 
     // Unscaled: it talks through the bond-break slow motion, hitstop and menus.
@@ -157,17 +194,30 @@ public class SpiritDialogue : MonoBehaviour
             if (now > before && !char.IsWhiteSpace(line[now - 1]) && Time.unscaledTime >= nextBlip)
             {
                 Sfx.Play("blip", 0.35f, heroSpeaking ? 0.7f : 1f, 0.08f);
-                if (!heroSpeaking) mouthOpen = 1f;
+                if (!heroSpeaking && portrait) portrait.Talk();
+                if (heroSpeaking && heroPortrait) heroPortrait.Talk();
+                if (!heroSpeaking) Blip?.Invoke();
                 nextBlip = Time.unscaledTime + 0.055f; // fast typing: not a blip per letter
             }
-            if (now >= line.Length) holdUntil = Time.unscaledTime + holdTime + line.Length * 0.03f;
+            if (now >= line.Length) holdUntil = Time.unscaledTime + holdTime + line.Length * perLetter;
         }
-        if (speaking && Time.unscaledTime >= holdUntil) speaking = false;
+        if (speaking && Time.unscaledTime >= holdUntil)
+        {
+            speaking = false;
+            quietUntil = Time.unscaledTime + lineGap;
+        }
+        pending.RemoveAll(p => Time.unscaledTime - p.at > 30f);
+        if (!speaking && pending.Count > 0 && !InCombat && Time.unscaledTime >= quietUntil)
+        {
+            var next = pending[0];
+            pending.RemoveAt(0);
+            Request(next.text, next.hero, true);
+        }
 
         // Ease out with a little overshoot coming in, ease in going out.
         slide = Mathf.MoveTowards(slide, speaking ? 1f : 0f, dt / SlideTime);
         float e = speaking ? 1f + 1.6f * Mathf.Pow(slide - 1f, 3f) + 0.6f * Mathf.Pow(slide - 1f, 2f) : slide * slide;
-        box.anchoredPosition = new Vector2(Mathf.LerpUnclamped(BoxWidth + 40f, -175f, e), 200f);
+        box.anchoredPosition = new Vector2(Mathf.LerpUnclamped(BoxWidth + 40f, -(PortraitRight + portraitRoot.sizeDelta.x + BoxGap), e), DialogueY);
         box.gameObject.SetActive(slide > 0f);
 
         // Unshown letters stay in the string but transparent, so words don't jump lines while typing.
@@ -177,73 +227,66 @@ public class SpiritDialogue : MonoBehaviour
 
     void UpdateFace(float dt)
     {
-        float shield = vitals && vitals.MaxShield > 0f ? vitals.Shield / vitals.MaxShield : 0f;
         bool bonded = vitals && vitals.HasSpirit;
-        float k = 1f - Mathf.Exp(-8f * dt);
-        calm = Mathf.Lerp(calm, bonded ? Mathf.InverseLerp(0.33f, 0.66f, shield) : 0f, k);
-        scared = Mathf.Lerp(scared, bonded && shield < 0.33f ? 1f : 0f, k);
         gone = Mathf.Lerp(gone, bonded ? 0f : 1f, 1f - Mathf.Exp(-3f * dt));
-        mouthOpen = Mathf.Lerp(mouthOpen, 0f, 1f - Mathf.Exp(-14f * dt));
+        swap = Mathf.MoveTowards(swap, heroSpeaking && speaking && heroPortrait ? 1f : 0f, dt * 4f);
+        bool hero = swap > 0.5f;
+        portraitRoot.localScale = new Vector3(Mathf.Abs(Mathf.Cos(swap * Mathf.PI)), 1f, 1f);
+        if (portrait) portrait.Hidden = hero;
+        if (heroPortrait) heroPortrait.Shown = hero;
+        SkinPortrait(hero);
+    }
 
-        float t = Time.unscaledTime;
-        Color c = Color.Lerp(Teal, Grey, gone);
-        body.color = c;
-        halo.color = new Color(c.r, c.g, c.b, Mathf.Lerp(0.5f, 0.08f, gone) * (0.85f + 0.15f * Mathf.Sin(t * 3f)));
-        frame.color = Color.Lerp(new Color(Teal.r, Teal.g, Teal.b, 0.7f), new Color(0.3f, 0.3f, 0.33f, 0.5f), gone);
+    void SkinPortrait(bool hero)
+    {
+        Sprite f = hero ? heroFrame : spiritFrame;
+        portraitRoot.sizeDelta = f ? f.rect.size * PortraitScale : new Vector2(150f, 150f);
+        Vector2 min = f ? (hero ? new Vector2(0.05f, 0.06f) : new Vector2(0.06f, 0.05f)) : Vector2.zero;
+        Vector2 max = f ? (hero ? new Vector2(0.8f, 0.94f) : new Vector2(0.94f, 0.83f)) : Vector2.one;
+        Place(portraitBack.rectTransform, min, max);
+        Place(portraitView, min, max);
+        Color tint = hero ? Color.white : Color.Lerp(Color.white, new Color(0.55f, 0.55f, 0.6f), gone);
+        Skin(frame, f, hero ? Warm : Teal, tint);
+        Skin(portraitBack, hero ? heroBack : spiritBack, Panel, Color.white);
+    }
 
-        // Breathing bob; trembling when scared; sinks and shrinks a little when gone.
-        Vector2 shake = scared > 0.1f ? Random.insideUnitCircle * 3f * scared : Vector2.zero;
-        face.anchoredPosition = new Vector2(0f, Mathf.Sin(t * 2f) * 3f - 8f * gone) + shake;
-        face.localScale = Vector3.one * Mathf.Lerp(1f, 0.85f, gone);
+    void SkinBox(bool hero)
+    {
+        heroSpeaking = hero;
+        nameText.color = hero ? Warm : Teal;
+        Skin(border, hero ? heroBox : spiritBox, hero ? Warm : Teal, Color.white);
+        Skin(boxBack, hero ? heroBack : spiritBack, Panel, Color.white);
+    }
 
-        // Eyes: tall when calm, wide and round when scared, closed lines when gone.
-        float eyeH = Mathf.Lerp(Mathf.Lerp(20f, 26f, calm), 30f, scared);
-        eyeH = Mathf.Lerp(eyeH, 4f, gone);
-        float eyeW = Mathf.Lerp(14f, 20f, scared);
-        if (Mathf.Repeat(t, 3.7f) < 0.12f && gone < 0.5f) eyeH = 3f; // blink
-        eyeL.rectTransform.sizeDelta = eyeR.rectTransform.sizeDelta = new Vector2(eyeW, eyeH);
-        eyeL.color = eyeR.color = Color.Lerp(new Color(0.05f, 0.12f, 0.14f), new Color(0.2f, 0.2f, 0.22f), gone);
+    static void Skin(Image img, Sprite sprite, Color fallback, Color tint)
+    {
+        img.sprite = sprite;
+        img.color = sprite ? tint : fallback;
+    }
 
-        // Brows: hidden when calm, tilt up in the middle when worried, more when scared.
-        float worry = Mathf.Clamp01(1f - calm + scared) * (1f - gone);
-        float tilt = Mathf.Lerp(0f, 28f, worry);
-        browL.rectTransform.localRotation = Quaternion.Euler(0f, 0f, tilt); // inner ends up = worried, not angry
-        browR.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -tilt);
-        browL.color = browR.color = new Color(0.05f, 0.12f, 0.14f, worry);
-
-        // Mouth: a wide slit when calm, small when worried, an "o" when scared; flaps open while talking.
-        float mw = Mathf.Lerp(Mathf.Lerp(16f, 30f, calm), 14f, scared);
-        float mh = Mathf.Lerp(5f, 14f, scared) + 12f * mouthOpen;
-        mouth.rectTransform.sizeDelta = new Vector2(mw, mh);
-        mouth.color = eyeL.color;
+    static void Place(RectTransform r, Vector2 min, Vector2 max)
+    {
+        r.anchorMin = min;
+        r.anchorMax = max;
+        r.offsetMin = r.offsetMax = Vector2.zero;
     }
 
     void BuildPortrait()
     {
         var root = UiKit.MakeRect("Portrait", transform);
         root.anchorMin = root.anchorMax = new Vector2(1f, 0f);
-        root.anchoredPosition = new Vector2(-95f, 200f);
-        root.sizeDelta = new Vector2(170f, 170f);
-        root.localScale = Vector3.one * 0.7f;
+        root.pivot = new Vector2(1f, 0.5f);
+        root.anchoredPosition = new Vector2(-PortraitRight, DialogueY);
 
+        portraitBack = UiKit.MakeImage("Back", root, Panel);
+        portraitView = UiKit.MakeRect("View", root);
+        portrait = SpiritPortrait.Create(portraitView, vitals);
+        heroPortrait = HeroPortrait.Create(portraitView, vitals);
         frame = UiKit.MakeImage("Frame", root, Teal);
+        frame.raycastTarget = false;
         UiKit.Stretch(frame.rectTransform);
-        UiKit.Stretch(UiKit.MakeImage("Inner", root, Panel).rectTransform, 4f);
-
-        face = UiKit.MakeRect("Face", root);
-        UiKit.Place(face, Vector2.zero, new Vector2(170f, 170f));
-        halo = UiKit.MakeDisc("Halo", face, Teal, 170f, true);
-        body = UiKit.MakeDisc("Body", face, Teal, 100f);
-        eyeL = UiKit.MakeDisc("EyeL", face, Color.black, 20f);
-        eyeR = UiKit.MakeDisc("EyeR", face, Color.black, 20f);
-        eyeL.rectTransform.anchoredPosition = new Vector2(-18f, 8f);
-        eyeR.rectTransform.anchoredPosition = new Vector2(18f, 8f);
-        browL = UiKit.MakeImage("BrowL", face, Color.black);
-        browR = UiKit.MakeImage("BrowR", face, Color.black);
-        UiKit.Place(browL.rectTransform, new Vector2(-18f, 28f), new Vector2(20f, 4f));
-        UiKit.Place(browR.rectTransform, new Vector2(18f, 28f), new Vector2(20f, 4f));
-        mouth = UiKit.MakeDisc("Mouth", face, Color.black, 20f);
-        mouth.rectTransform.anchoredPosition = new Vector2(0f, -20f);
+        portraitRoot = root;
+        SkinPortrait(false);
     }
 
     void BuildBox()
@@ -251,25 +294,27 @@ public class SpiritDialogue : MonoBehaviour
         box = UiKit.MakeRect("SpeechBox", transform);
         box.anchorMin = box.anchorMax = new Vector2(1f, 0f);
         box.pivot = new Vector2(1f, 0.5f);
-        box.sizeDelta = new Vector2(BoxWidth, 150f);
+        box.sizeDelta = new Vector2(BoxWidth, BoxHeight);
 
+        boxBack = UiKit.MakeImage("Back", box, Panel);
+        Place(boxBack.rectTransform, new Vector2(0.03f, 0.06f), new Vector2(0.9f, 0.93f));
         border = UiKit.MakeImage("Border", box, Teal);
         UiKit.Stretch(border.rectTransform);
-        UiKit.Stretch(UiKit.MakeImage("Inner", box, Panel).rectTransform, 4f);
 
         nameText = UiKit.MakeText("Name", box, 24, TextAnchor.UpperLeft);
         nameText.color = Teal;
         var nr = nameText.rectTransform;
         UiKit.Stretch(nr);
-        nr.offsetMin = new Vector2(24f, 14f);
-        nr.offsetMax = new Vector2(-24f, -12f);
+        nr.offsetMin = new Vector2(32f, 22f);
+        nr.offsetMax = new Vector2(-70f, -24f);
 
         lineText = UiKit.MakeText("Line", box, 30, TextAnchor.UpperLeft);
         lineText.supportRichText = true;
         var lr = lineText.rectTransform;
         UiKit.Stretch(lr);
-        lr.offsetMin = new Vector2(24f, 14f);
-        lr.offsetMax = new Vector2(-24f, -46f);
+        lr.offsetMin = new Vector2(32f, 22f);
+        lr.offsetMax = new Vector2(-70f, -58f);
+        SkinBox(false);
         box.gameObject.SetActive(false);
     }
 }

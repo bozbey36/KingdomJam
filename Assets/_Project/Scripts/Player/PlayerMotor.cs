@@ -14,7 +14,8 @@ public class PlayerMotor : MonoBehaviour
     public bool HasSpirit { get; private set; } = true;
     public bool IsDashing => dashTimer > 0f;
     public MovementProfile Profile => HasSpirit ? spiritProfile : spiritlessProfile;
-    public Vector3 Velocity => controller.velocity;
+    public Vector3 Velocity => moveVelocity;
+    Vector3 moveVelocity;
     // Camera-relative stick/WASD direction, recorded even while movement is locked (combat aims with it).
     public Vector3 MoveInput { get; private set; }
     // Set by combat during attacks: no walking, turning or jumping; dash still works (dash-cancel).
@@ -30,8 +31,15 @@ public class PlayerMotor : MonoBehaviour
     public bool Scripted { get; set; }
     public Vector3 ScriptedMove { get; set; }
 
-    public void Nudge(Vector3 delta) => controller.Move(delta);
+    public void Nudge(Vector3 delta)
+    {
+        controller.Move(delta);
+        moveVelocity = controller.velocity;
+    }
     public bool IsGrounded => controller.isGrounded;
+    public bool IsPushing => Time.time - lastPushTime < 0.15f;
+    float lastPushTime = float.NegativeInfinity;
+    public bool LooksGrounded => controller.isGrounded || (verticalVelocity <= 0f && (Time.time - lastGroundedTime < 0.15f || GroundWithin(1.2f)));
     public float VerticalVelocity => verticalVelocity;
     public event System.Action Landed;
     public enum JumpKind { Ground, Wall, Air }
@@ -111,6 +119,7 @@ public class PlayerMotor : MonoBehaviour
         {
             dashTimer -= Time.deltaTime;
             controller.Move(dashDirection * (p.dashDistance * s / p.dashDuration * Time.deltaTime));
+            moveVelocity = controller.velocity;
             return;
         }
 
@@ -124,7 +133,11 @@ public class PlayerMotor : MonoBehaviour
             face.y = 0f;
         }
         if (face.sqrMagnitude > 0.01f)
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(face), p.turnSpeed * Time.deltaTime);
+        {
+            var goal = Quaternion.LookRotation(face);
+            float step = Mathf.Min(Quaternion.Angle(transform.rotation, goal) * (1f - Mathf.Exp(-p.turnSharpness * Time.deltaTime)), p.turnSpeed * Time.deltaTime);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, goal, step);
+        }
 
         // Jump buffer: a press shortly before landing still counts.
         if (Time.time - lastJumpPressedTime <= p.jumpBuffer && TryJump(p))
@@ -139,6 +152,29 @@ public class PlayerMotor : MonoBehaviour
         else
             verticalVelocity += gravity * Time.deltaTime;
         controller.Move((planarVelocity + Vector3.up * verticalVelocity) * Time.deltaTime);
+        moveVelocity = controller.velocity;
+        if (Time.time - lastGroundedTime < 0.1f && verticalVelocity <= 0f && !controller.isGrounded) SnapToGround(s);
+    }
+
+    bool GroundWithin(float distance)
+    {
+        float s = transform.localScale.y;
+        float r = controller.radius * s;
+        float half = Mathf.Max(0f, controller.height * 0.5f * s - r);
+        Vector3 center = transform.TransformPoint(controller.center);
+        return Physics.SphereCast(center, r * 0.95f, Vector3.down, out RaycastHit hit, half + distance * s, ~(1 << 2), QueryTriggerInteraction.Ignore)
+            && hit.normal.y >= 0.3f;
+    }
+
+    void SnapToGround(float s)
+    {
+        float r = controller.radius * s;
+        float half = Mathf.Max(0f, controller.height * 0.5f * s - r);
+        Vector3 center = transform.TransformPoint(controller.center);
+        float reach = planarVelocity.magnitude * Time.deltaTime * 1.5f + controller.stepOffset * s + 0.3f * s;
+        if (!Physics.SphereCast(center, r * 0.95f, Vector3.down, out RaycastHit hit, half + reach, ~(1 << 2), QueryTriggerInteraction.Ignore)) return;
+        if (hit.normal.y < Mathf.Cos(controller.slopeLimit * Mathf.Deg2Rad)) return;
+        controller.Move(Vector3.down * (hit.distance - half + controller.skinWidth));
     }
 
     bool TryJump(MovementProfile p)
@@ -222,7 +258,11 @@ public class PlayerMotor : MonoBehaviour
     {
         // Walking into a pushable block pushes it (only while actually moving toward it).
         var pushable = hit.collider.GetComponentInParent<Pushable>();
-        if (pushable && MoveInput.sqrMagnitude > 0.1f && Vector3.Dot(MoveInput, -hit.normal) > 0.5f) pushable.Push(-hit.normal);
+        if (pushable && MoveInput.sqrMagnitude > 0.1f && Vector3.Dot(MoveInput, -hit.normal) > 0.5f)
+        {
+            pushable.Push(MoveInput);
+            lastPushTime = Time.time;
+        }
 
         if (controller.isGrounded || Mathf.Abs(hit.normal.y) > 0.3f) return;
         wallNormal = Vector3.ProjectOnPlane(hit.normal, Vector3.up).normalized;

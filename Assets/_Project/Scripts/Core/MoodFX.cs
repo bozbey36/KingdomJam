@@ -25,11 +25,13 @@ public class MoodFX : MonoBehaviour
     [Tooltip("Spiritless health ratio below which the heartbeat starts.")]
     [SerializeField] float lowHealth = 0.3f;
     [SerializeField] Color dangerColor = new Color(0.55f, 0f, 0f);
+    [Tooltip("Vignette flash when the shield takes a hit.")]
+    [SerializeField] Color guardColor = new Color(0.1f, 0.55f, 0.6f);
 
     ColorAdjustments color;
     Vignette vignette;
     ChromaticAberration chroma;
-    float spiritless, dead, punch, flash, hurt;
+    float spiritless, dead, punch, flash, hurt, guard;
 
     void Awake()
     {
@@ -73,7 +75,8 @@ public class MoodFX : MonoBehaviour
 
     void OnDamaged(float amount, bool shieldHit)
     {
-        if (!shieldHit) hurt = 1f;
+        if (shieldHit) guard = 1f;
+        else hurt = 1f;
     }
 
     void Update()
@@ -88,6 +91,7 @@ public class MoodFX : MonoBehaviour
         punch = Mathf.Lerp(punch, 0f, 1f - Mathf.Exp(-3f * dt));
         flash = Mathf.Lerp(flash, 0f, 1f - Mathf.Exp(-4f * dt));
         hurt = Mathf.Lerp(hurt, 0f, 1f - Mathf.Exp(-5f * dt));
+        guard = Mathf.Lerp(guard, 0f, 1f - Mathf.Exp(-6f * dt));
 
         float hp = player.Health / player.MaxHealth;
         float danger = !bonded && hp > 0f && hp < lowHealth ? 1f - hp / lowHealth : 0f;
@@ -102,9 +106,9 @@ public class MoodFX : MonoBehaviour
         color.contrast.value = 8f * s;
 
         float red = Mathf.Max(hurt * 0.8f, beat);
-        vignette.color.value = Color.Lerp(Color.black, dangerColor, red);
-        vignette.intensity.value = Mathf.Clamp01(spiritlessVignette * s + 0.25f * punch + 0.2f * red + 0.15f * dead);
-        chroma.intensity.value = Mathf.Clamp01(punch + 0.4f * hurt);
+        vignette.color.value = Color.Lerp(Color.Lerp(Color.black, guardColor, guard), dangerColor, red);
+        vignette.intensity.value = Mathf.Clamp01(spiritlessVignette * s + 0.25f * punch + 0.2f * red + 0.15f * dead + 0.22f * guard);
+        chroma.intensity.value = Mathf.Clamp01(punch + 0.4f * hurt + 0.25f * guard);
     }
 
     static float Pulse(float phase, float at)

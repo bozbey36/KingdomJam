@@ -5,11 +5,24 @@ using UnityEngine.UI;
 // Shared bits for the code-built placeholder menus (shop, level-up).
 public static class UiKit
 {
-    static Font font;
+    static Font font, titleFont;
     static Behaviour[] controls;
     static Sprite circle, glow;
+    static System.Collections.Generic.Dictionary<string, Sprite> art;
 
-    public static Font Font => font ? font : font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+    public static Sprite Art(string name)
+    {
+        if (art == null)
+        {
+            art = new System.Collections.Generic.Dictionary<string, Sprite>();
+            foreach (var s in Resources.LoadAll<Sprite>("Menu")) art[s.name] = s;
+        }
+        art.TryGetValue(name, out var sprite);
+        return sprite;
+    }
+
+    public static Font Font => font ? font : font = Resources.Load<Font>("Fonts/Kenney Mini Square");
+    public static Font TitleFont => titleFont ? titleFont : titleFont = Resources.Load<Font>("Fonts/Kenney Blocks");
 
     // Hard-edged disc and a soft radial glow, made once at runtime (no art yet).
     public static Sprite Circle => circle ? circle : circle = MakeRadial(64, r => Mathf.Clamp01((1f - r) * 24f));
@@ -77,6 +90,13 @@ public static class UiKit
         return canvas;
     }
 
+    public static void AddOutline(GameObject go)
+    {
+        var o = go.AddComponent<UnityEngine.UI.Outline>();
+        o.effectColor = Color.black;
+        o.effectDistance = new Vector2(2f, -2f);
+    }
+
     public static Text MakeText(string name, Transform parent, int size, TextAnchor anchor)
     {
         var go = new GameObject(name, typeof(RectTransform));
@@ -88,7 +108,7 @@ public static class UiKit
         t.color = Color.white;
         t.horizontalOverflow = HorizontalWrapMode.Wrap;
         t.verticalOverflow = VerticalWrapMode.Overflow;
-        go.AddComponent<Shadow>().effectDistance = new Vector2(2f, -2f);
+        AddOutline(go);
         return t;
     }
 
@@ -124,10 +144,13 @@ public static class UiKit
     }
 
     // Menu open: time stops and the player can't act. Closed: both come back, mouse re-locked.
+    public static int LastMenuCloseFrame { get; private set; } = -1;
+
     public static void SetMenuOpen(bool open)
     {
+        if (!open) LastMenuCloseFrame = Time.frameCount;
         var wallet = PlayerWallet.Instance;
-        if (wallet && controls == null)
+        if (wallet && (controls == null || !controls[0]))
             controls = new Behaviour[]
             {
                 wallet.GetComponent<PlayerMotor>(), wallet.GetComponent<PlayerCombat>(),

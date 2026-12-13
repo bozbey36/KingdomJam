@@ -8,10 +8,10 @@ public class PlayerParry : MonoBehaviour
     [SerializeField] float cooldown = 0.45f;
     [SerializeField] float energyReward = 12f;
     [SerializeField] float counterWindow = 1.1f;
-    [SerializeField] float breakWindow = 0.45f;
     [SerializeField] GameObject fxPrefab;
 
     public static PlayerParry Instance { get; private set; }
+    public static float Window => Instance ? Instance.window : 0.22f;
     public static bool CounterReady => Instance && Time.time < Instance.counterUntil;
     public static bool ConsumeCounter()
     {
@@ -40,23 +40,10 @@ public class PlayerParry : MonoBehaviour
     void Update()
     {
         if (!action.WasPressedThisFrame() || Time.time < readyAt || vitals.Health <= 0f) return;
-        if (combat && combat.IsAttacking) return;
+        if (combat) combat.CancelFor(0.3f);
         raisedAt = Time.time;
         readyAt = Time.time + cooldown;
         Raised?.Invoke();
-        BreakPatterns();
-    }
-
-    void BreakPatterns()
-    {
-        EnemyMeleeAttack first = null;
-        for (int i = Threats.All.Count - 1; i >= 0; i--)
-        {
-            if (!(Threats.All[i] is EnemyMeleeAttack m) || !m.Threatens(transform.position, breakWindow)) continue;
-            m.BreakByParry();
-            if (!first) first = m;
-        }
-        if (first) Succeed(first.transform.position + Vector3.up * 1.2f);
     }
 
     public static bool TryParry(Vector3 from)

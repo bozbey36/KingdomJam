@@ -4,12 +4,12 @@ using UnityEngine;
 
 // Spirit XP and level-ups (GDD: "Spirit XP ve seviye").
 // Kills while bonded drop XP orbs that fly into the spirit; a solved sanctuary gives XP too.
-// First level needs 100 XP, each next one x1.4. On a level-up: slow-mo + banner, then the game pauses
+// First level needs 30 XP, each next one x1.35; while a slot is empty the cards offer only new skills. On a level-up: slow-mo + banner, then the game pauses
 // and 3 random cards are offered (LevelUpUI). Several level-ups at once open one after another.
 public class SpiritLevel : MonoBehaviour
 {
-    [SerializeField] float firstLevelXp = 100f;
-    [SerializeField] float levelGrowth = 1.4f;
+    [SerializeField] float firstLevelXp = 30f;
+    [SerializeField] float levelGrowth = 1.35f;
     [Tooltip("Real seconds between the level-up flash and the card screen.")]
     [SerializeField] float cardDelay = 0.6f;
 
@@ -58,7 +58,7 @@ public class SpiritLevel : MonoBehaviour
     void Update()
     {
         // Wait for a calm moment: no other menu, alive, not mid-air-combo.
-        if (pending <= 0 || Time.unscaledTime < openAt || HitStop.Paused || ShopUI.IsOpen || LevelUpUI.IsOpen) return;
+        if (pending <= 0 || Time.unscaledTime < openAt || HitStop.Paused || ShopUI.IsOpen || LevelUpUI.IsOpen || IntroCinematic.Cutscene) return;
         if (vitals && vitals.Health <= 0f) return;
         var cards = RollCards(3);
         pending--;
@@ -94,6 +94,7 @@ public class SpiritLevel : MonoBehaviour
         AddSpiritCard(pool, "guardian", "Guardian Spirit", "Max shield +15", 3, () => vitals.AddMaxShield(15f));
         AddSpiritCard(pool, "bright", "Bright Spirit", "Shield refills 2x faster out of combat", 1, () => vitals.ShieldRegenScale *= 2f);
         AddSpiritCard(pool, "flow", "Flow", "All skill cooldowns -15%", 2, () => skills.CooldownScale *= 0.85f);
+        if (skills.EmptySlot >= 0 && pool.Exists(c => c.newSkill != SpiritSkills.Skill.None)) pool.RemoveAll(c => c.newSkill == SpiritSkills.Skill.None);
 
         var picked = new List<Card>();
         while (picked.Count < count && pool.Count > 0)

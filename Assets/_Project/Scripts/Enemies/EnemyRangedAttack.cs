@@ -115,6 +115,7 @@ public class EnemyRangedAttack : MonoBehaviour, IEnemyAttack
 
     void Update()
     {
+        if (IntroCinematic.Cutscene) return;
         if (phase == Phase.None) return;
         phaseTime += Time.deltaTime;
 

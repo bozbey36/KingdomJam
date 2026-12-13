@@ -27,7 +27,7 @@ public static class Sfx
         var s = sources[next];
         next = (next + 1) % Voices; // the oldest voice gets cut if more than 12 play at once
         s.clip = list[Random.Range(0, list.Count)];
-        s.volume = volume;
+        s.volume = volume * GameSettings.Effects;
         s.pitch = pitch * Random.Range(1f - jitter, 1f + jitter);
         s.Play();
     }

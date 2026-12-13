@@ -7,9 +7,12 @@ using UnityEngine;
 public class PuzzleDoor : MonoBehaviour
 {
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
 
     [SerializeField] PuzzleSignal[] inputs;
     [SerializeField] bool requireAll = true;
+    [SerializeField] bool invert;
+    [SerializeField] Renderer[] inputLamps;
     [SerializeField] Transform door;
     [SerializeField] Renderer doorRenderer;
     [SerializeField] Vector3 openOffset = new Vector3(0f, 4f, 0f);
@@ -23,6 +26,8 @@ public class PuzzleDoor : MonoBehaviour
     public bool IsOpen => wantOpen;
 
     Vector3 closedPos;
+    Bounds closedBounds;
+    readonly Collider[] jam = new Collider[8];
     float progress;
     bool wantOpen;
     float closeAt = float.PositiveInfinity;
@@ -33,11 +38,13 @@ public class PuzzleDoor : MonoBehaviour
     {
         block = new MaterialPropertyBlock();
         if (door) closedPos = door.localPosition;
+        if (doorRenderer) closedBounds = doorRenderer.bounds;
+        if (PuzzleSignal.Evaluate(inputs, requireAll) != invert) { wantOpen = true; progress = 1f; }
     }
 
     void Update()
     {
-        bool inputsOn = PuzzleSignal.Evaluate(inputs, requireAll);
+        bool inputsOn = PuzzleSignal.Evaluate(inputs, requireAll) != invert;
         if (inputsOn)
         {
             wantOpen = true;
@@ -50,14 +57,41 @@ public class PuzzleDoor : MonoBehaviour
             else if (Time.time >= closeAt) wantOpen = false;
         }
 
+        if (!wantOpen && progress > 0f && Jammed()) wantOpen = true;
+
         float before = progress;
         float speed = 1f / Mathf.Max(0.01f, wantOpen ? openTime : closeTime);
         progress = Mathf.MoveTowards(progress, wantOpen ? 1f : 0f, speed * Time.deltaTime);
         if (progress != before) settled = false;
         else if (!settled) { settled = true; Bump(); } // reached the end: heavy stop
+        if (progress != before && (before == 0f || before == 1f)) Sfx.Play("impact_2", 0.5f, wantOpen ? 0.5f : 0.6f, 0.03f);
 
         if (door) door.localPosition = closedPos + openOffset * Ease(progress, wantOpen);
         Blink();
+        Lamps();
+    }
+
+    bool Jammed()
+    {
+        if (closedBounds.size == Vector3.zero) return false;
+        int n = Physics.OverlapBoxNonAlloc(closedBounds.center, closedBounds.extents * 0.9f, jam, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+            if (jam[i].GetComponentInParent<Pushable>() || jam[i].GetComponentInParent<PlayerVitals>()) return true;
+        return false;
+    }
+
+    void Lamps()
+    {
+        if (inputLamps == null) return;
+        for (int i = 0; i < inputLamps.Length && i < inputs.Length; i++)
+        {
+            if (!inputLamps[i]) continue;
+            bool on = inputs[i] && inputs[i].IsActive;
+            inputLamps[i].GetPropertyBlock(block);
+            float flicker = 0.7f + 0.3f * Mathf.Sin(Time.time * 3f + i * 1.7f) + 0.25f * Mathf.PerlinNoise(Time.time * 7f, i);
+            block.SetColor(EmissionId, on ? new Color(1f, 0.7f, 0.25f) * 3f : new Color(0.5f, 0.08f, 0.03f) * flicker);
+            inputLamps[i].SetPropertyBlock(block);
+        }
     }
 
     // Opening starts slow and speeds up (heavy); closing slams.
@@ -65,6 +99,7 @@ public class PuzzleDoor : MonoBehaviour
 
     void Bump()
     {
+        Sfx.Play("impact_heavy", 0.6f, 0.6f, 0.03f);
         if (impulse) impulse.GenerateImpulseWithForce(0.4f);
     }
 

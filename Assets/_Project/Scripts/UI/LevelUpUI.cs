@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 // Placeholder level-up screen: the spirit's constellation (built in code; SpiritLevel keeps the rules).
@@ -16,7 +17,7 @@ public class LevelUpUI : MonoBehaviour
     static readonly Color Night = new Color(0.015f, 0.025f, 0.06f, 0.92f);
     static readonly Color PathGold = new Color(1f, 0.85f, 0.45f);
     static readonly Color SpiritTeal = new Color(0.5f, 1f, 0.95f);
-    static readonly string[] SlotKeys = { "Q", "R", "F" };
+    static readonly string[] SlotKeys = { "Q", "R" };
 
     static LevelUpUI instance;
     public static bool IsOpen => instance && instance.open;
@@ -50,7 +51,7 @@ public class LevelUpUI : MonoBehaviour
     List<SpiritLevel.Card> offer;
     SpiritSkills skills;
     Canvas canvas;
-    Image overlay;
+    Image overlay, backdrop;
     RectTransform dust, map, lineLayer, starLayer;
     Image[] dustDots;
     float[] dustPhase;
@@ -60,7 +61,9 @@ public class LevelUpUI : MonoBehaviour
     bool open;
     int selected, slotSelected, openedFrame;
     float openT, modeT, mapScale = 1f, targetScale = 1f;
-    Vector2 mapPos, targetPos;
+    Vector2 mapPos, targetPos, pan, panLimit;
+    const float MinMapScale = 0.8f;
+    static readonly Vector2 ViewSize = new Vector2(1000f, 562f);
     Image ring;
 
     public static void Open(List<SpiritLevel.Card> offer, SpiritSkills skills)
@@ -88,13 +91,20 @@ public class LevelUpUI : MonoBehaviour
             dustPhase[i] = (float)rng.NextDouble() * 10f;
         }
 
-        map = UiKit.MakeRect("Map", transform);
+        var view = UiKit.MakeRect("MapView", transform);
+        UiKit.Place(view, new Vector2(0f, 95f), ViewSize);
+        backdrop = view.gameObject.AddComponent<Image>();
+        backdrop.sprite = UiKit.Art("LevelUp_Background");
+        backdrop.color = backdrop.sprite ? Color.white : new Color(0f, 0f, 0f, 0.3f);
+        backdrop.raycastTarget = false;
+        view.gameObject.AddComponent<RectMask2D>();
+        map = UiKit.MakeRect("Map", view);
         lineLayer = UiKit.MakeRect("Lines", map);
         starLayer = UiKit.MakeRect("Stars", map);
 
         header = UiKit.MakeText("Header", transform, 54, TextAnchor.MiddleCenter);
         UiKit.Place(header.rectTransform, new Vector2(0f, 455f), new Vector2(1000f, 70f));
-        header.text = "Spirit Constellation";
+        header.text = "Versatil's Constellation";
         levelText = UiKit.MakeText("Level", transform, 28, TextAnchor.MiddleCenter);
         UiKit.Place(levelText.rectTransform, new Vector2(0f, 405f), new Vector2(600f, 40f));
         levelText.color = SpiritTeal;
@@ -109,8 +119,8 @@ public class LevelUpUI : MonoBehaviour
 
         slotTitle = UiKit.MakeText("SlotTitle", transform, 26, TextAnchor.MiddleCenter);
         UiKit.Place(slotTitle.rectTransform, new Vector2(0f, -385f), new Vector2(900f, 40f));
-        slots = new SlotView[3];
-        for (int i = 0; i < slots.Length; i++) slots[i] = new SlotView(transform, SlotKeys[i], new Vector2((i - 1) * 160f, -450f));
+        slots = new SlotView[SlotKeys.Length];
+        for (int i = 0; i < slots.Length; i++) slots[i] = new SlotView(transform, SlotKeys[i], new Vector2((i - (slots.Length - 1) * 0.5f) * 160f, -450f));
 
         hint = UiKit.MakeText("Hint", transform, 22, TextAnchor.MiddleCenter);
         UiKit.Place(hint.rectTransform, new Vector2(0f, -510f), new Vector2(1400f, 36f));
@@ -182,8 +192,27 @@ public class LevelUpUI : MonoBehaviour
         foreach (var t in taken) { min = Vector2.Min(min, t.pos); max = Vector2.Max(max, t.pos); }
         foreach (var v in options) { min = Vector2.Min(min, v.pos); max = Vector2.Max(max, v.pos); }
         Vector2 size = max - min + new Vector2(320f, 260f);
-        targetScale = Mathf.Min(1f, 1100f / size.x, 520f / size.y);
-        targetPos = new Vector2(0f, 95f) - (min + max) * 0.5f * targetScale;
+        float fit = Mathf.Min(1f, (ViewSize.x - 80f) / size.x, (ViewSize.y - 80f) / size.y);
+        targetScale = Mathf.Max(MinMapScale, fit);
+        Vector2 focus = (min + max) * 0.5f;
+        if (fit < MinMapScale)
+        {
+            Vector2 fMin = tip, fMax = tip;
+            foreach (var v in options) { fMin = Vector2.Min(fMin, v.pos); fMax = Vector2.Max(fMax, v.pos); }
+            focus = (fMin + fMax) * 0.5f;
+        }
+        targetPos = -focus * targetScale;
+        panLimit = size * 0.5f * targetScale;
+        pan = Vector2.zero;
+    }
+
+    void UpdatePan(float dt)
+    {
+        var mouse = Mouse.current;
+        var pad = Gamepad.current;
+        if (mouse != null && mouse.rightButton.isPressed) pan += mouse.delta.ReadValue() / Mathf.Max(0.01f, canvas.scaleFactor);
+        if (pad != null) pan -= pad.rightStick.ReadValue() * 700f * dt;
+        pan = Vector2.Max(-panLimit, Vector2.Min(panLimit, pan));
     }
 
     StarView MakeStar(Vector2 pos, Color color, float coreSize, float haloSize, int fontSize)
@@ -209,7 +238,7 @@ public class LevelUpUI : MonoBehaviour
         slotTitle.enabled = slot;
         foreach (var v in slots) v.SetVisible(slot);
         hint.text = slot ? "A / D or mouse: pick a slot  ·  E / click: replace  ·  Esc: back"
-                         : m == Mode.Choose ? "A / D or mouse: pick a star  ·  E / Space / click: light it" : "";
+                         : m == Mode.Choose ? "A / D or mouse: pick a star  ·  E / Space / click: light it  ·  Right-drag / right stick: move map" : "";
         if (!slot) return;
         slotTitle.text = "Which skill should " + offer[selected].title + " replace?";
         slotSelected = 0;
@@ -225,12 +254,14 @@ public class LevelUpUI : MonoBehaviour
 
         float o = Mathf.Clamp01(openT / 0.3f);
         overlay.color = new Color(Night.r, Night.g, Night.b, Night.a * (1f - (1f - o) * (1f - o)));
+        if (backdrop.sprite) backdrop.color = new Color(1f, 1f, 1f, 1f - (1f - o) * (1f - o));
         for (int i = 0; i < dustDots.Length; i++)
             dustDots[i].color = new Color(0.8f, 0.9f, 1f, o * (0.25f + 0.3f * Mathf.Sin(Time.unscaledTime * 1.7f + dustPhase[i])));
         header.color = new Color(1f, 1f, 1f, o);
 
+        UpdatePan(dt);
         mapScale = Mathf.Lerp(mapScale, targetScale, 1f - Mathf.Exp(-6f * dt));
-        mapPos = Vector2.Lerp(mapPos, targetPos, 1f - Mathf.Exp(-6f * dt));
+        mapPos = Vector2.Lerp(mapPos, targetPos + pan, 1f - Mathf.Exp(-10f * dt));
         map.localScale = Vector3.one * mapScale;
         map.anchoredPosition = mapPos;
 

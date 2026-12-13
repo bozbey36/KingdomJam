@@ -8,6 +8,8 @@ public class EnemyAnimator : MonoBehaviour
 {
     [SerializeField] Animator animator;
     [SerializeField] float fade = 0.1f;
+    [SerializeField] bool heavyKnockdown = true;
+    [SerializeField] bool parryKnockdown;
     [Tooltip("The clip in the Attack state; its length over the attack's duration sets the play speed.")]
     [SerializeField] AnimationClip attackClip;
 
@@ -26,6 +28,13 @@ public class EnemyAnimator : MonoBehaviour
     readonly float[] cueAt = new float[3];
     readonly float[] cueSpeed = new float[3];
     int cue = 3;
+    float getUpAt = float.PositiveInfinity;
+    float getUpTime;
+    float downUntil;
+    static readonly int HitHeavyHash = Animator.StringToHash("HitHeavy");
+    static readonly int GetUpHash = Animator.StringToHash("GetUp");
+    const float KnockbackClip = 0.83f;
+    const float GetUpClip = 1.53f;
 
     void Awake()
     {
@@ -79,7 +88,7 @@ public class EnemyAnimator : MonoBehaviour
     void OnParried()
     {
         cue = 3;
-        Play("HitHeavy", 0.8f, melee.Duration, true);
+        KnockDown(melee.Duration);
     }
 
     void Update()
@@ -91,6 +100,7 @@ public class EnemyAnimator : MonoBehaviour
         if (!melee && busy && !wasBusy) Play("Attack", Mathf.Clamp((attackClip ? attackClip.length : 1f) / attack.Duration, 0.4f, 3f), attack.Duration);
         if (!busy && wasBusy) lockUntil = 0f; // cancelled (stagger, heavy hit)
         wasBusy = busy;
+        if (Time.time >= getUpAt) { getUpAt = float.PositiveInfinity; Play("GetUp", Mathf.Clamp(GetUpClip / getUpTime, 0.5f, 3f), getUpTime, true); }
         while (cue < 3 && Time.time >= cueAt[cue]) animator.SetFloat(PlaySpeedId, cueSpeed[cue++]);
         if (cue < 3 && !busy) cue = 3;
 
@@ -111,11 +121,22 @@ public class EnemyAnimator : MonoBehaviour
 
     void OnDamaged(HitInfo hit)
     {
-        if (damageable.IsDead || (airborne && airborne.IsAirborne)) return;
+        if (damageable.IsDead || (airborne && airborne.IsAirborne) || Time.time < downUntil) return;
         if (!hit.heavy && attack != null && attack.IsBusy) return;
         cue = 3;
+        if (hit.heavy && !heavyKnockdown) { Play("Hit", 0.8f, 0.4f, true); return; }
         Play(hit.heavy ? "HitHeavy" : "Hit", 1.2f, hit.heavy ? 0.5f : 0.25f);
     }
 
-    void OnLanded(bool slammed) { cue = 3; Play("GetUp", slammed ? 1.6f : 2.4f, slammed ? 0.9f : 0.6f); }
+    void KnockDown(float total)
+    {
+        if (!parryKnockdown || !animator.HasState(0, HitHeavyHash) || !animator.HasState(0, GetUpHash)) { Play("HitHeavy", 0.8f, total, true); return; }
+        float fall = Mathf.Min(0.35f, total * 0.3f);
+        Play("HitHeavy", KnockbackClip * 0.45f / fall, total, true);
+        getUpAt = Time.time + fall;
+        getUpTime = total - fall;
+        downUntil = Time.time + total;
+    }
+
+    void OnLanded(bool slammed) { cue = 3; getUpAt = float.PositiveInfinity; Play("GetUp", slammed ? 1.6f : 2.4f, slammed ? 0.9f : 0.6f); }
 }

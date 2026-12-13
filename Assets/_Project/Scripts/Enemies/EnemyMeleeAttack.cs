@@ -9,6 +9,7 @@ using UnityEngine;
 public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
 {
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
 
     [Serializable]
     public class Swing
@@ -51,7 +52,6 @@ public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
     [SerializeField] Transform body;
     [SerializeField] Color tellColor = new Color(1f, 0.55f, 0.1f);
     [SerializeField] Color cueColor = new Color(1f, 0.95f, 0.7f);
-    [SerializeField] float cueTime = 0.2f;
     [SerializeField] float leanBack = 20f;
     [SerializeField] float leanForward = 25f;
 
@@ -65,6 +65,7 @@ public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
     public event Action<Swing> MoveStarted;
     public event Action Struck;
     public event Action Parried;
+    public event Action ParryCue;
 
     Damageable damageable;
     MaterialPropertyBlock block;
@@ -78,6 +79,9 @@ public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
     Swing move;
     Swing legacy;
     int lastPick = -1;
+    bool cued;
+    Transform hand;
+    Renderer arm;
     readonly Collider[] overlap = new Collider[8];
     readonly RaycastHit[] rayHits = new RaycastHit[8];
 
@@ -88,6 +92,8 @@ public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
         block = new MaterialPropertyBlock();
         if (renderers.Length > 0 && renderers[0] && renderers[0].sharedMaterial.HasProperty(BaseColorId))
             baseColor = renderers[0].sharedMaterial.GetColor(BaseColorId);
+        foreach (var a in GetComponentsInChildren<Animator>(true)) if (a.isHuman) { hand = a.GetBoneTransform(HumanBodyBones.RightHand); break; }
+        if (!hand) foreach (var r in renderers) if (r && r.name.EndsWith("Arm.R")) arm = r;
         legacy = new Swing { windup = windup, active = active, recovery = recovery, damage = damage, reach = reach, radius = radius, lunge = lunge };
         move = legacy;
     }
@@ -135,6 +141,7 @@ public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
         move = m;
         phase = Phase.Windup;
         phaseTime = 0f;
+        cued = false;
         hitLanded = false;
         MoveStarted?.Invoke(m);
     }
@@ -148,8 +155,6 @@ public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
 
     // Perfect dodge: this swing can no longer hit, even if the dash ends before the strike.
     public void MarkDodged() => hitLanded = true;
-
-    public void BreakByParry() => GetParried();
 
     void OnDamaged(HitInfo hit)
     {
@@ -182,6 +187,7 @@ public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
 
     void Update()
     {
+        if (IntroCinematic.Cutscene) return;
         if (phase == Phase.None) { lean = Mathf.Lerp(lean, 0f, 1f - Mathf.Exp(-10f * Time.deltaTime)); ApplyLean(); return; }
         phaseTime += Time.deltaTime;
 
@@ -191,7 +197,9 @@ public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
                 float t = phaseTime / move.windup;
                 if (target && t < trackUntil) FaceTarget(12f);
                 float left = move.windup - phaseTime;
-                SetTell(phaseTime < 0.12f ? 1f : left <= cueTime ? -1f : Mathf.Lerp(0.35f, 0.9f, t));
+                bool cue = left <= PlayerParry.Window;
+                if (cue && !cued) { cued = true; HitFX.Glint(GlintPoint(), transform.localScale.y); ParryCue?.Invoke(); }
+                SetTell(cue ? -1f : phaseTime < 0.12f ? 1f : Mathf.Lerp(0.35f, 0.9f, t));
                 lean = -leanBack * move.lean * EaseOut(t);
                 if (phaseTime >= move.windup) { phase = Phase.Active; phaseTime = 0f; SetTell(0f); Struck?.Invoke(); }
                 break;
@@ -274,8 +282,16 @@ public class EnemyMeleeAttack : MonoBehaviour, IThreat, IEnemyAttack
             if (amount == 0f) { r.SetPropertyBlock(null); continue; }
             r.GetPropertyBlock(block);
             block.SetColor(BaseColorId, amount < 0f ? cueColor : Color.Lerp(baseColor, tellColor, amount));
+            block.SetColor(EmissionId, amount < 0f ? cueColor * 1.6f : tellColor * (amount * 0.35f));
             r.SetPropertyBlock(block);
         }
+    }
+
+    Vector3 GlintPoint()
+    {
+        if (hand) return hand.position;
+        if (arm) return arm.bounds.center + transform.forward * 0.3f * transform.localScale.y;
+        return transform.position + (Vector3.up * 1.3f + transform.forward * 0.6f) * transform.localScale.y;
     }
 
     static float EaseOut(float t)

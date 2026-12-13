@@ -47,6 +47,7 @@ public class PlayerVitals : MonoBehaviour
         if (amount <= 0f || Health <= 0f) return;
         MarkInCombat();
         if (IsInvulnerable) return; // dash i-frames
+        if (IntroCinematic.Cutscene) return;
         bool shieldHit = HasSpirit;
         if (HasSpirit)
         {

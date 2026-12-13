@@ -29,13 +29,13 @@ public class EnemySfx : MonoBehaviour
     void OnEnable()
     {
         damageable.Damaged += OnDamaged;
-        if (melee) { melee.MoveStarted += OnMove; melee.Struck += OnStruck; }
+        if (melee) { melee.MoveStarted += OnMove; melee.Struck += OnStruck; melee.ParryCue += OnCue; }
     }
 
     void OnDisable()
     {
         damageable.Damaged -= OnDamaged;
-        if (melee) { melee.MoveStarted -= OnMove; melee.Struck -= OnStruck; }
+        if (melee) { melee.MoveStarted -= OnMove; melee.Struck -= OnStruck; melee.ParryCue -= OnCue; }
     }
 
     void Update()
@@ -54,6 +54,8 @@ public class EnemySfx : MonoBehaviour
     }
 
     void OnMove(EnemyMeleeAttack.Swing m) => Play(voice + "_charge", 0.45f, Mathf.Clamp(0.4f / m.windup, 0.7f, 1.4f));
+
+    void OnCue() => Play("parry_cue", 0.9f, 1f, 0.02f);
 
     void OnStruck() => Play(voice + "_swing", 0.7f, 1f);
 

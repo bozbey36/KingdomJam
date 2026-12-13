@@ -344,6 +344,17 @@
                 },
                 {
                     "name": "",
+                    "id": "7e4a1c90-2b5d-4f3a-8c61-1d9e0b2f4a77",
+                    "path": "<Keyboard>/f",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": ";Keyboard&Mouse",
+                    "action": "HeavyAttack",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
                     "id": "3b9d2c41-6e1a-4f7b-9a52-8d0e4c7f1a11",
                     "path": "<Mouse>/middleButton",
                     "interactions": "",

@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MovementProfile
   runSpeed: 9
   acceleration: 40
-  turnSpeed: 720
+  turnSpeed: 540
   jumpHeight: 1.6
   airJumps: 1
   wallJump: 1
